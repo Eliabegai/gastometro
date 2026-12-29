@@ -648,8 +648,12 @@ próprios. Ninguém vê os dados de outro espaço; quem está no mesmo espaço
   e-mail para um espaço novo (a pessoa vira dona) ou para um existente. A
   pessoa entra com esse Google e clica em *Aceitar convite*. Sem convite,
   acesso negado.
-- **Google Cloud:** com a tela de consentimento OAuth em modo *Testing*, inclua
-  cada e-mail convidado em *Usuários de teste* (ou publique o app).
+- **Google Cloud:** enquanto o app estiver em *Teste*, inclua cada e-mail
+  convidado em **Google Auth Platform → Público-alvo (Audience) → Usuários de
+  teste** (<https://console.cloud.google.com/auth/audience>), até 100 e-mails.
+  Ou clique em *Publicar app* na mesma tela: com os escopos básicos (e-mail e
+  perfil) não há revisão do Google, qualquer conta consegue fazer login e o
+  app continua barrando quem não tem convite.
 - **Remover acesso** tira o login; os dados do espaço ficam guardados.
 - Controle de membros e convites: `dados/controle.db` (fora dos bancos
   financeiros).

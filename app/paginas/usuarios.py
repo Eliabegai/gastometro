@@ -91,7 +91,8 @@ def _convidar() -> None:
     st.caption(
         "A pessoa entra no endereço do app com a conta Google desse e-mail e aceita "
         "o convite. Enquanto o app estiver em modo de teste no Google Cloud, inclua o "
-        "e-mail também em *Tela de consentimento OAuth → Usuários de teste*."
+        "e-mail também em *Google Auth Platform → Público-alvo → Usuários de teste* "
+        "(console.cloud.google.com/auth/audience), ou publique o app."
     )
     lista = espacos.listar_espacos()
     with st.form("form_convite", clear_on_submit=True):
