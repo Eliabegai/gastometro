@@ -667,7 +667,7 @@ def _campos_parcelado(rev: int, ficha: dict, tipo: str, hoje: date) -> dict:
         "No Nubank: 'Valor Total Financiado', a lista de vencimentos, 'Juros Mensal' e "
         "'CET Mensal'. O resto o app calcula."
     )
-    c1, c2, c3, c4 = st.columns(4)
+    c1, c2, c3 = st.columns(3)
     with c1:
         vf = st.number_input(
             "Valor total financiado (R$)",
@@ -694,7 +694,17 @@ def _campos_parcelado(rev: int, ficha: dict, tipo: str, hoje: date) -> dict:
             value=_float_ou_zero(ficha.get("parcela_mensal")),
             key=_k(rev, "p_parcela"),
         )
+    c4, c5 = st.columns(2)
     with c4:
+        contratacao = st.date_input(
+            "Data da contratação",
+            value=ficha.get("data_contratacao"),
+            format="DD/MM/YYYY",
+            key=_k(rev, "p_contratacao"),
+            help="No Nubank: 'Data e Hora de Emissão'. Opcional: com ela, a conferência dos "
+            "juros usa os dias reais até a 1ª parcela.",
+        )
+    with c5:
         primeira_ficha = ficha.get("data_primeira_parcela")
         if primeira_ficha is None and ficha.get("data_fim_prevista") and ficha.get("parcelas_totais"):
             fim = ficha["data_fim_prevista"]
@@ -754,6 +764,7 @@ def _campos_parcelado(rev: int, ficha: dict, tipo: str, hoje: date) -> dict:
         "parcelas_totais": int(totais) if totais else None,
         "parcela_mensal": float(parcela or 0),
         "data_primeira_parcela": primeira,
+        "data_contratacao": contratacao,
         "dia_vencimento": primeira.day if primeira else ficha.get("dia_vencimento"),
         "taxa_juros_am": taxa_am,
         "cet_am": cet_am,
@@ -853,6 +864,7 @@ def _campos_imovel(rev: int, ficha: dict, tipo: str, hoje: date) -> dict:
         "parcelas_totais": int(totais) if totais else None,
         "parcela_mensal": float(parcela or 0),
         "data_primeira_parcela": ficha.get("data_primeira_parcela"),
+        "data_contratacao": ficha.get("data_contratacao"),
         "dia_vencimento": int(dia) if dia else None,
         "taxa_juros_am": taxa_am,
         "cet_am": cet_am,
@@ -903,6 +915,7 @@ def _campos_rotativo(rev: int, ficha: dict, hoje: date) -> dict:
         "parcelas_totais": None,
         "parcela_mensal": float(parcela or 0),
         "data_primeira_parcela": None,
+        "data_contratacao": None,
         "dia_vencimento": int(dia) if dia else None,
         "taxa_juros_am": taxa_am,
         "cet_am": cet_am,
@@ -930,6 +943,7 @@ def _dados_para_calculo(campos: dict, nome: str, data_fim: date | None) -> Dados
         taxa_am=float(campos["taxa_juros_am"] or 0),
         cet_am=campos["cet_am"],
         valor_financiado=campos["valor_financiado"],
+        contratacao=campos["data_contratacao"],
         saldo_informado=float(campos["saldo"] or 0),
         saldo_em=campos["saldo_em"],
         seguros=float(campos["seguros_mensais"] or 0),
@@ -1118,7 +1132,7 @@ def _form_divida(
             parcelas_pagas_em=campos["parcelas_pagas_em"],
             dia_vencimento=campos["dia_vencimento"],
             data_primeira_parcela=campos["data_primeira_parcela"],
-            data_contratacao=ficha.get("data_contratacao"),
+            data_contratacao=campos["data_contratacao"],
             data_fim_prevista=data_fim,
             valor_financiado=campos["valor_financiado"],
             seguros_mensais=campos["seguros_mensais"],

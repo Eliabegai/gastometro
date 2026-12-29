@@ -556,3 +556,42 @@ def test_juros_digitado_errado_por_0_1_ponto_gera_aviso():
     assert ALERTA_TAXA_DIVERGE not in {
         a.codigo for a in situacao_divida(_contrato(taxa_am=2.95), HOJE).alertas
     }
+
+
+def _contrato_950(**kw) -> DadosDivida:
+    from dataclasses import replace
+
+    base = DadosDivida(
+        parcela=106.56,
+        totais=11,
+        primeira=date(2026, 12, 10),
+        taxa_am=3.45,
+        cet_am=3.816,
+        valor_financiado=968.37,
+    )
+    return replace(base, **kw)
+
+
+def test_juros_conferidos_pelos_dias_reais_quando_ha_contratacao():
+    """Contrato de 16/11/2026 com 1ª parcela em 10/12: só 24 dias até a 1ª."""
+    sem_data = situacao_divida(_contrato_950(), HOJE)
+    com_data = situacao_divida(_contrato_950(contratacao=date(2026, 11, 16)), HOJE)
+    assert ALERTA_TAXA_DIVERGE in {a.codigo for a in sem_data.alertas}
+    assert "data da contratação" in next(
+        a.texto for a in sem_data.alertas if a.codigo == ALERTA_TAXA_DIVERGE
+    )
+    assert com_data.alertas == []
+    assert com_data.taxa_implicita_am is not None
+    assert abs(com_data.taxa_implicita_am - 3.45) < 0.03
+    errado = situacao_divida(
+        _contrato_950(contratacao=date(2026, 11, 16), taxa_am=3.35), HOJE
+    )
+    assert ALERTA_TAXA_DIVERGE in {a.codigo for a in errado.alertas}
+
+
+def test_taxa_implicita_datas_contrato_3200():
+    from analytics.dividas import somar_meses, taxa_implicita_datas
+
+    vencs = [somar_meses(date(2026, 6, 10), k, 10) for k in range(12)]
+    taxa = taxa_implicita_datas(3268.14, date(2026, 5, 11), vencs, 327.04)
+    assert taxa is not None and abs(taxa - 2.95) < 0.03

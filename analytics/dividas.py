@@ -170,6 +170,35 @@ def taxa_implicita_price(valor_financiado: float, parcelas: int, parcela: float)
     return (lo + hi) / 2.0 * 100.0
 
 
+def taxa_implicita_datas(
+    valor_financiado: float, contratacao: date, vencimentos: list[date], parcela: float
+) -> float | None:
+    """Como `taxa_implicita_price`, mas com os dias reais entre a contratação
+    e cada vencimento (juros compostos por dia, ano de 365 dias, como no
+    Quadro Resumo do Nubank). Necessário quando a 1ª parcela vence antes ou
+    depois de um mês da contratação."""
+    vf, p = float(valor_financiado or 0), float(parcela or 0)
+    dias = [(v - contratacao).days for v in vencimentos]
+    if vf <= _EPS or p <= _EPS or not dias or min(dias) <= 0:
+        return None
+    if len(dias) * p <= vf + _EPS:
+        return 0.0
+
+    def valor_presente(i: float) -> float:
+        return sum(p / (1.0 + i) ** (d / DIAS_MES) for d in dias)
+
+    lo, hi = 1e-9, 1.0
+    if valor_presente(hi) > vf:
+        return None
+    for _ in range(200):
+        mid = (lo + hi) / 2.0
+        if valor_presente(mid) > vf:
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2.0 * 100.0
+
+
 def somar_meses(d: date, meses: int, dia: int | None = None) -> date:
     """`d` + `meses`, no `dia` pedido (ou no dia de `d`), limitado ao fim do mês."""
     total = d.year * 12 + (d.month - 1) + int(meses)
@@ -302,6 +331,7 @@ class DadosDivida:
     taxa_am: float = 0.0
     cet_am: float | None = None
     valor_financiado: float | None = None
+    contratacao: date | None = None
     saldo_informado: float = 0.0
     saldo_em: date | None = None
     seguros: float = 0.0
@@ -533,8 +563,14 @@ def situacao_divida(d: DadosDivida, hoje: date | None = None) -> SituacaoDivida:
                     "+ IOF), que é menor.",
                 )
             )
+    com_datas = False
     if vf_valido and d.totais and p_liq > 0 and not _eh_sac(d):
-        taxa_impl = taxa_implicita_price(vf, int(d.totais), p_liq)
+        if d.contratacao is not None and cron.primeira is not None:
+            vencs = [v for k in range(1, int(d.totais) + 1) if (v := cron.vencimento(k))]
+            taxa_impl = taxa_implicita_datas(vf, d.contratacao, vencs, p_liq)
+            com_datas = taxa_impl is not None
+        if not com_datas:
+            taxa_impl = taxa_implicita_price(vf, int(d.totais), p_liq)
         if taxa_impl is not None:
             if taxa_am <= 0:
                 taxa_am = taxa_impl
@@ -549,7 +585,13 @@ def situacao_divida(d: DadosDivida, hoje: date | None = None) -> SituacaoDivida:
                     Alerta(
                         ALERTA_TAXA_DIVERGE,
                         f"Com esse valor financiado, parcela e quantidade, os juros seriam "
-                        f"{_pct(taxa_impl, 2)} a.m., não {_pct(taxa_am, 2)}. Confira o contrato.",
+                        f"{_pct(taxa_impl, 2)} a.m., não {_pct(taxa_am, 2)}. Confira o contrato."
+                        + (
+                            ""
+                            if com_datas
+                            else " Se a 1ª parcela não venceu um mês depois da contratação, "
+                            "informe a data da contratação: a conta passa a usar os dias reais."
+                        ),
                     )
                 )
     i = taxa_am / 100.0
@@ -757,6 +799,7 @@ def dados_da_linha(row: Any) -> DadosDivida:
         taxa_am=taxa_am_da_linha(row),
         cet_am=_num(row.get("cet_am")),
         valor_financiado=_num(row.get("valor_financiado")),
+        contratacao=_data(row.get("data_contratacao")),
         saldo_informado=_num(row.get("saldo")) or 0.0,
         saldo_em=_data(row.get("saldo_em")),
         seguros=_num(row.get("seguros_mensais")) or 0.0,
