@@ -539,3 +539,20 @@ def test_vincular_recorrente_no_banco(banco_temporario):
     assert listar_dividas_df().iloc[0]["descricao_recorrente"] == "Financiamento Casa - Caixa"
     vincular_recorrente(did, None)
     assert listar_dividas_df().iloc[0]["descricao_recorrente"] == ""
+
+
+def test_total_a_pagar_no_lugar_do_valor_financiado_gera_aviso_claro():
+    s = situacao_divida(_contrato(valor_financiado=3924.46), HOJE)
+    codigos = {a.codigo for a in s.alertas}
+    assert "valor_financiado_e_total" in codigos
+    assert ALERTA_TAXA_DIVERGE not in codigos
+    assert s.pct_quitado == 7 / 12  # cai para as parcelas
+
+
+def test_juros_digitado_errado_por_0_1_ponto_gera_aviso():
+    assert ALERTA_TAXA_DIVERGE in {
+        a.codigo for a in situacao_divida(_contrato(taxa_am=2.85), HOJE).alertas
+    }
+    assert ALERTA_TAXA_DIVERGE not in {
+        a.codigo for a in situacao_divida(_contrato(taxa_am=2.95), HOJE).alertas
+    }

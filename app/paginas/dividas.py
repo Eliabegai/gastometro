@@ -675,7 +675,8 @@ def _campos_parcelado(rev: int, ficha: dict, tipo: str, hoje: date) -> dict:
             step=100.0,
             value=_float_ou_none(ficha.get("valor_financiado")),
             key=_k(rev, "p_vf"),
-            help="Valor liberado + IOF e tarifas. Opcional: permite conferir ou calcular os juros.",
+            help="No Nubank: 'Valor Total Financiado' (valor liberado + IOF). Não é o "
+            "'Total a pagar'. Opcional: permite conferir ou calcular os juros.",
         )
     with c2:
         totais = st.number_input(

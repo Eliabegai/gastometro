@@ -46,7 +46,11 @@ _RESIDUO = 1.0
 # Tolerâncias da checagem de saldo informado.
 _TOL_SOMA = 0.005
 _TOL_DIVERGENCIA = 0.05
-_TOL_TAXA_PP = 0.15
+# Juros informados x calculados pelo contrato: a capitalização diária do
+# banco faz o calculado diferir uns 0,5% do informado (2,93% x 2,95%).
+# Acima de 2% (relativo) é erro de digitação ou de campo.
+_TOL_TAXA_REL = 0.02
+_TOL_TAXA_MIN_PP = 0.02
 
 TIPOS_RECORRENTE_DIVIDA = frozenset({"financiamento", "emprestimo", "fatura_cartao"})
 
@@ -94,6 +98,7 @@ ALERTA_SALDO_SOMA = "saldo_soma_parcelas"
 ALERTA_SALDO_DIVERGE = "saldo_diverge"
 ALERTA_SALDO_ANTIGO = "saldo_antigo"
 ALERTA_TAXA_DIVERGE = "taxa_diverge"
+ALERTA_VF_TOTAL = "valor_financiado_e_total"
 ALERTA_TAXA_CALCULADA = "taxa_calculada"
 ALERTA_PARCELAS_TERMINARAM = "parcelas_terminaram"
 ALERTA_SAC_ESTIMADO = "sac_estimado"
@@ -513,8 +518,23 @@ def situacao_divida(d: DadosDivida, hoje: date | None = None) -> SituacaoDivida:
 
     taxa_am = max(float(d.taxa_am or 0.0), 0.0)
     taxa_impl: float | None = None
-    if d.valor_financiado and d.totais and p_liq > 0 and not _eh_sac(d):
-        taxa_impl = taxa_implicita_price(float(d.valor_financiado), int(d.totais), p_liq)
+    vf = float(d.valor_financiado or 0.0)
+    vf_valido = vf > _EPS
+    if vf_valido and d.totais and p_liq > 0 and not _eh_sac(d):
+        total_parcelas = int(d.totais) * p_liq
+        if vf >= total_parcelas - max(1.0, _TOL_SOMA * total_parcelas):
+            vf_valido = False
+            alertas.append(
+                Alerta(
+                    ALERTA_VF_TOTAL,
+                    f"O valor financiado ({_brl(vf)}) é igual ou maior "
+                    f"que a soma das {int(d.totais)} parcelas ({_brl(total_parcelas)}): parece o "
+                    "'Total a pagar'. Use o 'Valor Total Financiado' do contrato (valor liberado "
+                    "+ IOF), que é menor.",
+                )
+            )
+    if vf_valido and d.totais and p_liq > 0 and not _eh_sac(d):
+        taxa_impl = taxa_implicita_price(vf, int(d.totais), p_liq)
         if taxa_impl is not None:
             if taxa_am <= 0:
                 taxa_am = taxa_impl
@@ -524,7 +544,7 @@ def situacao_divida(d: DadosDivida, hoje: date | None = None) -> SituacaoDivida:
                         f"Juros calculados pelo app a partir do contrato: {_pct(taxa_impl, 2)} a.m.",
                     )
                 )
-            elif abs(taxa_impl - taxa_am) > _TOL_TAXA_PP:
+            elif abs(taxa_impl - taxa_am) > max(_TOL_TAXA_MIN_PP, _TOL_TAXA_REL * taxa_impl):
                 alertas.append(
                     Alerta(
                         ALERTA_TAXA_DIVERGE,
@@ -636,8 +656,8 @@ def situacao_divida(d: DadosDivida, hoje: date | None = None) -> SituacaoDivida:
 
     ja_pago = float(pagas) * parcela if pagas and not _eh_sac(d) else None
     pct: float | None = None
-    if d.valor_financiado and float(d.valor_financiado) > _EPS:
-        pct = min(max(1.0 - saldo / float(d.valor_financiado), 0.0), 1.0)
+    if vf_valido:
+        pct = min(max(1.0 - saldo / vf, 0.0), 1.0)
     elif d.totais and pagas is not None:
         pct = pagas / int(d.totais)
 
