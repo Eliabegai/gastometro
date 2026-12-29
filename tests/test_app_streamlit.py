@@ -46,6 +46,7 @@ PAGINAS = [
     "app/paginas/faturas.py",
     "app/paginas/categorias.py",
     "app/paginas/importar.py",
+    "app/paginas/backup.py",
 ]
 
 

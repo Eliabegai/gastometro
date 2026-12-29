@@ -768,6 +768,32 @@ Ou deixe `GASTOMETRO_AUTH_ENABLED=false` no `.env` (default).
 > **Nunca** commite `.streamlit/secrets.toml`, `.env`, PDFs ou planilhas
 > com dados reais.
 
+### Exportar e importar tudo (banco + PDFs)
+
+Para guardar uma cópia, recomeçar com o banco limpo ou levar o app para outra
+máquina, use a página **Configuração → Backup**:
+
+- **Exportar:** *Gerar pacote* → *Baixar pacote*. Um `.zip` com o banco, os PDFs
+  de fatura arquivados em `entrada/` e as configurações (`planilha_url.txt`,
+  `categorias_usuario.json`).
+- **Importar:** envie o `.zip`, confira as contagens (pacote × hoje) e confirme.
+  O banco atual é **substituído**, com cópia automática em
+  `dados/backups/gastometro_<data>_pre_importacao_pacote.db`. PDFs iguais são
+  pulados, nenhum PDF existente é apagado e um nome repetido com conteúdo
+  diferente ganha sufixo `__importado2`. Pacotes de versões anteriores do app
+  são migrados ao importar.
+
+Pelo terminal (no Docker, `docker exec -it <container> python -m scripts.pacote ...`):
+
+```bash
+python -m scripts.pacote exportar ~/gastometro_backup.zip
+python -m scripts.pacote ver ~/gastometro_backup.zip
+python -m scripts.pacote importar ~/gastometro_backup.zip            # pede confirmação
+python -m scripts.pacote importar ~/gastometro_backup.zip --so-pdfs  # mantém o banco
+```
+
+Só SQLite. O pacote contém todos os seus dados financeiros: guarde em lugar seguro.
+
 ### Backup off-site (opcional, com Litestream)
 
 Pra replicar o SQLite continuamente pra S3 / Backblaze B2 / MinIO,

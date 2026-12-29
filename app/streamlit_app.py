@@ -115,6 +115,11 @@ def main() -> None:
                 title="Importar",
                 icon=":material/upload_file:",
             ),
+            st.Page(
+                str(PAGINAS / "backup.py"),
+                title="Backup",
+                icon=":material/backup:",
+            ),
         ],
     }
 
