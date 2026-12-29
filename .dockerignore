@@ -48,7 +48,23 @@ Thumbs.db
 # Histórico de agente do Cursor (caso por algum motivo apareça aqui)
 agent-transcripts/
 
-# Próprio Docker — evita auto-referência
+# Banco, backups e arquivos soltos na raiz — nunca na imagem
+*.db
+*.db.*
+*.zip
+Untitled
+
+# Credenciais OAuth baixadas do Google Cloud (vão via secrets.toml montado)
+client_secret*.json
+
+# Notas, planos e ferramentas de editor
+HANDOFF.md
+docs/
+.cursor/
+
+# Deploy e o próprio Docker — evita auto-referência e rebuild à toa
 Dockerfile
-docker-compose.yml
+docker-compose*.yml
 .dockerignore
+deploy.ps1
+deploy/

@@ -705,12 +705,29 @@ rebuildar a imagem e aplicar a atualização:
 
 O script faz, nesta ordem:
 
-1. `docker build -t gastometro:latest` — rebuild da imagem com o código atual
-2. Carrega o `.env` e **exige** auth Google ligada (`GASTOMETRO_AUTH_ENABLED=true`,
-   `GASTOMETRO_ALLOWED_EMAILS` preenchido e `.streamlit/secrets.toml` presente)
-3. `docker stack deploy -c docker-compose.swarm.yml gastometro`
-4. `docker service update --image gastometro:latest --force` — recria o
-   container com a imagem nova
+1. Carrega o `.env` e **exige** auth Google ligada (`GASTOMETRO_AUTH_ENABLED=true`,
+   `GASTOMETRO_ALLOWED_EMAILS` preenchido e `.streamlit/secrets.toml` presente).
+   Confere antes do build para falhar rápido.
+2. `docker build -t gastometro:latest` — rebuild da imagem com o código atual
+3. Backup de `dados/gastometro.db` em `dados/backups/gastometro_<data>_pre_deploy.db`
+4. `docker stack deploy --resolve-image never -c docker-compose.swarm.yml gastometro`
+5. `docker service update --image gastometro:latest --force` — recria o
+   container com a imagem nova. Ao subir, o container roda `python -m db.seed`,
+   que aplica as migrations pendentes; não há comando extra para rodar.
+6. Remove imagens antigas do gastometro que ficaram sem tag e mostra as linhas
+   de migration do log.
+
+**Tempo de build.** A camada de dependências (~650 MB) só é refeita quando
+`requirements.txt` ou a imagem base mudam; mudar só o código leva segundos.
+Quando precisa refazer, o cache do `uv` (cache mount do BuildKit) evita baixar
+os pacotes de novo. A base `python:3.12-slim` está fixada por digest no
+`Dockerfile` para não invalidar o cache a cada publicação no Docker Hub. Para
+pegar correções de segurança, atualize o digest de tempos em tempos:
+
+```powershell
+docker buildx imagetools inspect python:3.12-slim   # copie o "Digest"
+# troque o valor de ARG PYTHON_IMAGE no Dockerfile e rode .\deploy.ps1
+```
 
 > **Por que o `--force`?** O Swarm compara o *spec* do serviço. Como a
 > tag continua `gastometro:latest`, ele não detecta o rebuild sozinho e
