@@ -825,6 +825,21 @@ def test_dividas_prefill_preenche_nome_e_parcela(banco_temporario):
         raise AssertionError(f"Exceção no prefill: {msgs}")
     nomes = [w.value for w in at.text_input]
     assert "Financiamento Casa - Caixa" in nomes
-    assert "Caixa" in nomes
+    assert "Caixa" in [w.value for w in at.selectbox]
     parcelas = [float(w.value) for w in at.number_input if w.value is not None]
     assert any(abs(v - 1518.89) < 0.011 for v in parcelas)
+
+
+def test_dividas_credor_aceita_banco_da_lista_e_digitado(banco_temporario):
+    """Credor é um select com bancos conhecidos que aceita nome novo."""
+    from db.repository import salvar_divida
+
+    salvar_divida(nome="Antiga", saldo=100, parcela_mensal=10, credor="Cooperativa X")
+    at = AppTest.from_file(str(RAIZ / "app/paginas/dividas.py"), default_timeout=30)
+    at.run()
+    assert not at.exception
+    credor = next(w for w in at.selectbox if w.label == "Credor / banco")
+    assert "Nubank" in credor.options
+    assert "BV Financeira" in credor.options
+    assert "Cooperativa X" in credor.options
+    assert credor.value is None

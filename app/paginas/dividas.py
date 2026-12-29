@@ -101,6 +101,37 @@ ORDEM_TIPOS = [
 
 EXTRAS_CENARIO = [0.0, 200.0, 500.0, 1000.0, 2000.0]
 
+# Sugestões do campo Credor. A pessoa pode digitar outro nome; os credores
+# já usados nas fichas entram na lista também.
+BANCOS_CONHECIDOS = [
+    "Agibank",
+    "Ailos",
+    "Banco do Brasil",
+    "Banco Pan",
+    "Banrisul",
+    "Bradesco",
+    "BRB",
+    "BTG Pactual",
+    "BV Financeira",
+    "C6 Bank",
+    "Caixa",
+    "Creditas",
+    "Crefisa",
+    "Daycoval",
+    "Inter",
+    "Itaú",
+    "Mercado Pago",
+    "Neon",
+    "Nubank",
+    "PicPay",
+    "Porto Bank",
+    "Safra",
+    "Santander",
+    "Sicoob",
+    "Sicredi",
+    "Will Bank",
+]
+
 ROTULO_FONTE = {
     FONTE_BANCO: "do banco",
     FONTE_CALCULADO: "calculado",
@@ -476,6 +507,16 @@ def _normalizar_prefill(dados: dict) -> dict:
 
 def _idx(opcoes: list[str], valor: str | None, fallback: int = 0) -> int:
     return opcoes.index(valor) if valor in opcoes else fallback
+
+
+def _opcoes_credor(cadastrados: list[str], atual: str) -> list[str]:
+    """Bancos conhecidos + credores já usados + o valor atual, sem repetir."""
+    vistos: dict[str, str] = {}
+    for nome in [*BANCOS_CONHECIDOS, *cadastrados, atual]:
+        limpo = (nome or "").strip()
+        if limpo and limpo.casefold() not in vistos:
+            vistos[limpo.casefold()] = limpo
+    return sorted(vistos.values(), key=str.casefold)
 
 
 def _carregar_ficha(dados: dict) -> None:
@@ -906,7 +947,7 @@ def _preview(sit: SituacaoDivida, campos: dict) -> None:
             st.warning(_md(a.texto))
 
 
-def _form_divida(enr: pd.DataFrame) -> None:
+def _form_divida(enr: pd.DataFrame, credores_cadastrados: list[str] | None = None) -> None:
     hoje = date.today()
     ids_por_rotulo: dict[str, int | None] = {_NOVA: None}
     for _, row in enr.iterrows():
@@ -963,7 +1004,20 @@ def _form_divida(enr: pd.DataFrame) -> None:
             key=_k(rev, "tipo"),
         )
     with c2:
-        credor = st.text_input("Credor / banco", value=str(ficha["credor"]), key=_k(rev, "credor"))
+        credor_atual = str(ficha["credor"] or "").strip()
+        opcoes_credor = _opcoes_credor(credores_cadastrados or [], credor_atual)
+        credor = (
+            st.selectbox(
+                "Credor / banco",
+                opcoes_credor,
+                index=opcoes_credor.index(credor_atual) if credor_atual else None,
+                placeholder="Escolha ou digite o nome",
+                accept_new_options=True,
+                key=_k(rev, "credor"),
+                help="Escolha da lista ou digite outro nome e aperte Enter.",
+            )
+            or ""
+        )
     with c3:
         status = st.selectbox(
             "Status",
@@ -1427,7 +1481,12 @@ def render() -> None:
         _tabela_cadastro(ativas)
         st.divider()
         st.subheader("Ficha")
-        _form_divida(ativas)
+        credores = (
+            sorted({str(c).strip() for c in df["credor"] if str(c or "").strip()})
+            if not df.empty and "credor" in df.columns
+            else []
+        )
+        _form_divida(ativas, credores)
         st.divider()
         if lanc is not None and not lanc.empty:
             _sugestoes(lanc, df)
