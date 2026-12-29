@@ -1300,6 +1300,7 @@ def listar_dividas_df(*, incluir_quitadas: bool = False) -> pd.DataFrame:
                     "seguros_mensais": _float_ou_none(div.seguros_mensais),
                     "saldo_em": div.saldo_em,
                     "parcelas_pagas_em": div.parcelas_pagas_em,
+                    "descricao_recorrente": div.descricao_recorrente or "",
                     "pessoa": pessoa.nome if pessoa else "",
                     "pessoa_id": div.pessoa_id,
                     "categoria": cat.nome if cat else "",
@@ -1336,6 +1337,7 @@ def salvar_divida(
     seguros_mensais: float | None = None,
     saldo_em: date | None = None,
     parcelas_pagas_em: date | None = None,
+    descricao_recorrente: str | None = None,
     divida_id: int | None = None,
 ) -> int | None:
     """Cria ou atualiza uma dívida. Devolve o id.
@@ -1378,6 +1380,7 @@ def salvar_divida(
         "seguros_mensais": _decimal_ou_none(seguros_mensais, "0.01"),
         "saldo_em": saldo_em,
         "parcelas_pagas_em": parcelas_pagas_em,
+        "descricao_recorrente": (descricao_recorrente or "").strip() or None,
     }
 
     with get_session() as session:
@@ -1401,6 +1404,17 @@ def excluir_divida(divida_id: int) -> None:
         div = session.get(Divida, divida_id)
         if div is not None:
             session.delete(div)
+
+
+def vincular_recorrente(divida_id: int, descricao: str | None) -> None:
+    """Liga (ou desliga, com `None`) a ficha a um lançamento recorrente."""
+    with get_session() as session:
+        div = session.get(Divida, divida_id)
+        if div is None:
+            return
+        div.descricao_recorrente = (descricao or "").strip() or None
+        div.atualizado_em = _agora_utc()
+        session.add(div)
 
 
 def marcar_divida_quitada(divida_id: int) -> None:

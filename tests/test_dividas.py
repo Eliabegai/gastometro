@@ -505,3 +505,37 @@ def test_migration_converte_taxa_anual_para_mensal(tmp_path, monkeypatch):
     eng.dispose()
     assert abs(float(am) - 3.282) < 0.001
     assert str(saldo_em) == "2026-09-14"
+
+
+def test_sugestao_some_quando_vinculada_a_ficha():
+    lanc = pd.DataFrame(
+        [
+            {
+                "descricao": "Financiamento Casa - Caixa",
+                "valor": 1500,
+                "referencia_mes": f"2025-{m:02d}",
+                "categoria": "Financiamento Casa",
+                "conta": "Conta",
+                "tipo": "despesa",
+                "parcela": "",
+            }
+            for m in range(1, 5)
+        ]
+    )
+    outra_ficha = pd.DataFrame([{"nome": "Casa", "descricao_recorrente": ""}])
+    assert not sugerir_a_partir_de_recorrentes(lanc, outra_ficha).empty
+    vinculada = pd.DataFrame(
+        [{"nome": "Casa", "descricao_recorrente": "financiamento casa - caixa "}]
+    )
+    assert sugerir_a_partir_de_recorrentes(lanc, vinculada).empty
+
+
+def test_vincular_recorrente_no_banco(banco_temporario):
+    from db.repository import listar_dividas_df, salvar_divida, vincular_recorrente
+
+    did = salvar_divida(nome="Casa", saldo=1000, parcela_mensal=100)
+    assert did is not None
+    vincular_recorrente(did, "  Financiamento Casa - Caixa ")
+    assert listar_dividas_df().iloc[0]["descricao_recorrente"] == "Financiamento Casa - Caixa"
+    vincular_recorrente(did, None)
+    assert listar_dividas_df().iloc[0]["descricao_recorrente"] == ""

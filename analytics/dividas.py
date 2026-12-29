@@ -1232,23 +1232,36 @@ def _inferir_tipo_recorrente(tipo_recorrente: str, descricao: str, categoria: st
     return TIPO_DIVIDA_OUTRO
 
 
-def sugerir_a_partir_de_recorrentes(
-    lancamentos: pd.DataFrame,
-    dividas: pd.DataFrame,
-) -> pd.DataFrame:
-    """Padrões de financiamento/empréstimo ainda sem ficha de dívida."""
+def padroes_de_divida(lancamentos: pd.DataFrame) -> pd.DataFrame:
+    """Recorrentes com cara de dívida (financiamento, empréstimo, fatura)."""
     if lancamentos is None or lancamentos.empty:
         return pd.DataFrame()
     padroes = detectar_recorrentes(lancamentos)
     if padroes.empty or "tipo_recorrente" not in padroes.columns:
         return pd.DataFrame()
-    candidatos = padroes[padroes["tipo_recorrente"].isin(TIPOS_RECORRENTE_DIVIDA)].copy()
+    return padroes[padroes["tipo_recorrente"].isin(TIPOS_RECORRENTE_DIVIDA)].copy()
+
+
+def sugerir_a_partir_de_recorrentes(
+    lancamentos: pd.DataFrame,
+    dividas: pd.DataFrame,
+) -> pd.DataFrame:
+    """Padrões de financiamento/empréstimo ainda sem ficha de dívida.
+
+    Some da lista o padrão cujo nome é igual ao de uma ficha ou que está
+    vinculado a uma (`descricao_recorrente`).
+    """
+    candidatos = padroes_de_divida(lancamentos)
     if candidatos.empty:
         return pd.DataFrame()
 
-    nomes_existentes = set()
+    nomes_existentes: set[str] = set()
     if dividas is not None and not dividas.empty:
-        nomes_existentes = {str(n).strip().lower() for n in dividas["nome"]}
+        colunas = [c for c in ("nome", "descricao_recorrente") if c in dividas.columns]
+        for coluna in colunas:
+            nomes_existentes |= {
+                str(n).strip().lower() for n in dividas[coluna] if str(n or "").strip()
+            }
 
     linhas = []
     for _, row in candidatos.iterrows():

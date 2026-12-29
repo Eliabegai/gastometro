@@ -8,6 +8,7 @@ calculados pelo app e avançam sozinhos a cada vencimento.
 from __future__ import annotations
 
 from datetime import date, datetime
+from functools import partial
 from typing import Any
 
 import pandas as pd
@@ -42,6 +43,7 @@ from analytics.dividas import (
     indexador_padrao_tipo,
     mensal_de_anual,
     mes_ano,
+    padroes_de_divida,
     resumo_estoque,
     rotulo_tipo_divida,
     sistema_padrao_tipo,
@@ -79,12 +81,15 @@ from db.repository import (
     listar_dividas_df,
     marcar_divida_quitada,
     salvar_divida,
+    vincular_recorrente,
 )
 
 _SEM_PESSOA = "(casal / não atribuir)"
 _SEM_CATEGORIA = "(nenhuma)"
-_NOVA = "+ Nova dívida"
-_FONTE_FORM = "_divida_form_src"
+_NOVA = "nova"
+_ABRIR = "divida_abrir"
+_TABELA_REV = "divida_tabela_rev"
+_SEM_VINCULO = "(nenhum)"
 _AO_MES = "% ao mês"
 _AO_ANO = "% ao ano"
 
@@ -306,9 +311,34 @@ def _ordenar_por_prioridade(df: pd.DataFrame) -> pd.DataFrame:
     )
 
 
+def _ao_selecionar(chave: str, ids: list[int]) -> None:
+    """Clique numa linha: abre a ficha e limpa a seleção da tabela."""
+    estado = st.session_state.get(chave) or {}
+    selecao = estado.get("selection") or {}
+    linhas = list(selecao.get("rows") or [])
+    for celula in selecao.get("cells") or []:
+        linhas.append(celula[0] if isinstance(celula, (list, tuple)) else celula.get("row"))
+    if linhas and linhas[0] is not None and 0 <= int(linhas[0]) < len(ids):
+        st.session_state[_ABRIR] = ids[int(linhas[0])]
+    st.session_state[_TABELA_REV] = int(st.session_state.get(_TABELA_REV, 0)) + 1
+
+
+def _tabela_clicavel(df: pd.DataFrame, ids: list[int], nome: str, **kwargs) -> None:
+    chave = f"tabela_{nome}_{int(st.session_state.get(_TABELA_REV, 0))}"
+    st.dataframe(
+        df,
+        hide_index=True,
+        width="stretch",
+        key=chave,
+        on_select=partial(_ao_selecionar, chave, ids),
+        selection_mode=["single-row", "single-cell"],
+        **kwargs,
+    )
+
+
 def _tabela_cadastro(enr: pd.DataFrame) -> None:
     if enr.empty:
-        st.info("Nenhuma dívida cadastrada ainda.")
+        st.info("Nenhuma dívida cadastrada ainda. Use **+ Nova dívida** para começar.")
         return
     v = _ordenar_por_prioridade(enr).copy()
     prioridade: list[str] = []
@@ -361,10 +391,10 @@ def _tabela_cadastro(enr: pd.DataFrame) -> None:
         "Titular",
         "Status",
     ]
-    st.dataframe(
+    _tabela_clicavel(
         v[colunas],
-        hide_index=True,
-        width="stretch",
+        [int(i) for i in v["id"]],
+        "ativas",
         column_config={
             "Prioridade": st.column_config.TextColumn(
                 help="Ordem para quitar: da maior taxa (custo a.m.) para a menor."
@@ -405,6 +435,7 @@ def _tabela_cadastro(enr: pd.DataFrame) -> None:
         },
     )
     st.caption(
+        "Clique numa linha para abrir a ficha. "
         "Parcelas pagas avançam sozinhas a cada vencimento. A data é a do contrato; "
         "se o débito cair em fim de semana, o app pode contar a parcela 1 a 3 dias antes do banco."
     )
@@ -421,12 +452,13 @@ def _tabela_quitadas(df: pd.DataFrame) -> None:
     v = df.rename(columns={"nome": "Nome", "credor": "Credor"}).copy()
     v["Tipo"] = df["tipo"].map(rotulo_tipo_divida)
     v["Parcela"] = _serie_brl(df["parcela_mensal"])
-    st.dataframe(
+    _tabela_clicavel(
         v[["Nome", "Tipo", "Credor", "Parcela"]],
-        hide_index=True,
-        width="stretch",
+        [int(i) for i in df["id"]],
+        "quitadas",
         column_config={"Parcela": _COLUNA_BRL},
     )
+    st.caption("Clique numa linha para abrir a ficha (por exemplo, para reativar).")
 
 
 # --------------------------------------------------------------------------
@@ -460,6 +492,7 @@ def _defaults_ficha() -> dict:
         "pessoa": _SEM_PESSOA,
         "categoria": _SEM_CATEGORIA,
         "observacao": "",
+        "descricao_recorrente": "",
     }
 
 
@@ -494,6 +527,7 @@ def _row_para_ficha(row) -> dict:
         "pessoa": pessoa,
         "categoria": categoria,
         "observacao": str(row.get("observacao") or ""),
+        "descricao_recorrente": str(row.get("descricao_recorrente") or ""),
     }
 
 
@@ -947,40 +981,13 @@ def _preview(sit: SituacaoDivida, campos: dict) -> None:
             st.warning(_md(a.texto))
 
 
-def _form_divida(enr: pd.DataFrame, credores_cadastrados: list[str] | None = None) -> None:
+def _form_divida(
+    divida_id: int | None,
+    credores_cadastrados: list[str] | None = None,
+    recorrentes: list[str] | None = None,
+) -> None:
+    """Ficha da dívida (aberta num diálogo). `_carregar_ficha` roda antes."""
     hoje = date.today()
-    ids_por_rotulo: dict[str, int | None] = {_NOVA: None}
-    for _, row in enr.iterrows():
-        ids_por_rotulo[_rotulo_editar(str(row["nome"]), int(row["id"]))] = int(row["id"])
-
-    if "divida_editar_next" in st.session_state:
-        nxt = st.session_state.pop("divida_editar_next")
-        if nxt in ids_por_rotulo:
-            st.session_state["divida_editar"] = nxt
-    escolha = st.selectbox("Editar", list(ids_por_rotulo.keys()), key="divida_editar")
-    divida_id = ids_por_rotulo[escolha]
-    atual = None
-    if divida_id is not None and not enr.empty:
-        match = enr[enr["id"] == divida_id]
-        if not match.empty:
-            atual = match.iloc[0]
-
-    prefill = st.session_state.pop("divida_prefill", None)
-    if prefill:
-        _carregar_ficha(prefill)
-        st.session_state[_FONTE_FORM] = f"prefill:{prefill.get('nome')}"
-        st.info(
-            _md(
-                f"Ficha preenchida a partir de **{prefill.get('nome')}**. "
-                "Complete com os dados do contrato ou do extrato."
-            )
-        )
-    else:
-        fonte = f"id:{divida_id}" if divida_id is not None else "nova"
-        if st.session_state.get(_FONTE_FORM) != fonte:
-            _carregar_ficha(_row_para_ficha(atual) if atual is not None else _defaults_ficha())
-            st.session_state[_FONTE_FORM] = fonte
-
     ficha = st.session_state.get("_divida_ficha", _defaults_ficha())
     rev = int(st.session_state.get("divida_form_rev", 0))
     tipos = _tipos_ordenados()
@@ -1048,6 +1055,19 @@ def _form_divida(enr: pd.DataFrame, credores_cadastrados: list[str] | None = Non
             help="Opcional: amarra a ficha à categoria dos lançamentos.",
             key=_k(rev, "categoria"),
         )
+    vinculo_atual = str(ficha.get("descricao_recorrente") or "").strip()
+    opcoes_vinculo = [_SEM_VINCULO]
+    for desc in [vinculo_atual, *(recorrentes or [])]:
+        if desc and desc not in opcoes_vinculo:
+            opcoes_vinculo.append(desc)
+    vinculo = st.selectbox(
+        "Lançamento recorrente vinculado",
+        opcoes_vinculo,
+        index=_idx(opcoes_vinculo, vinculo_atual or _SEM_VINCULO),
+        key=_k(rev, "vinculo"),
+        help="O pagamento mensal desta dívida nos lançamentos. Vinculado, ele sai de "
+        "'Detectado nos lançamentos'.",
+    )
     observacao = st.text_area(
         "Observação", value=str(ficha["observacao"]), height=80, key=_k(rev, "obs")
     )
@@ -1104,12 +1124,10 @@ def _form_divida(enr: pd.DataFrame, credores_cadastrados: list[str] | None = Non
             pessoa_id=_pessoa_id(pessoa),
             categoria_id=_categoria_id(categoria),
             observacao=observacao,
+            descricao_recorrente=None if vinculo == _SEM_VINCULO else vinculo,
         )
         invalidar_cache()
-        if did is not None:
-            st.session_state["divida_editar_next"] = _rotulo_editar(nome.strip(), did)
-        st.session_state.pop(_FONTE_FORM, None)
-        st.toast("Dívida salva.")
+        st.toast("Dívida salva." if did is not None else "Não foi possível salvar.")
         st.rerun()
 
     if divida_id is not None:
@@ -1118,15 +1136,13 @@ def _form_divida(enr: pd.DataFrame, credores_cadastrados: list[str] | None = Non
             if st.button("Marcar como quitada", key=f"quit_{divida_id}"):
                 marcar_divida_quitada(divida_id)
                 invalidar_cache()
-                st.session_state["divida_editar_next"] = _NOVA
-                st.session_state.pop(_FONTE_FORM, None)
+                st.toast("Dívida marcada como quitada.")
                 st.rerun()
         with col_x:
             if st.button("Excluir cadastro", key=f"del_{divida_id}"):
                 excluir_divida(divida_id)
                 invalidar_cache()
-                st.session_state["divida_editar_next"] = _NOVA
-                st.session_state.pop(_FONTE_FORM, None)
+                st.toast("Cadastro excluído.")
                 st.rerun()
 
 
@@ -1135,50 +1151,71 @@ def _form_divida(enr: pd.DataFrame, credores_cadastrados: list[str] | None = Non
 # --------------------------------------------------------------------------
 
 
-def _botao_preencher(row, chave: str) -> None:
-    if st.button("Preencher", key=chave):
-        st.session_state["divida_prefill"] = {
-            "nome": row["nome"],
-            "tipo": row["tipo"],
-            "credor": row.get("credor") or "",
-            "status": STATUS_DIVIDA_ATIVA,
-            "saldo": 0.0,
-            "taxa_juros_am": 0.0,
-            "parcela_mensal": float(row["parcela_sugerida"]),
-            "indexador": row.get("indexador") or "pre",
-            "sistema_amortizacao": row.get("sistema_amortizacao") or "price",
-            "pessoa": _SEM_PESSOA,
-            "categoria": row["categoria"] or _SEM_CATEGORIA,
-        }
-        st.session_state["divida_editar_next"] = _NOVA
-        st.rerun()
+def _prefill_de_sugestao(row) -> dict:
+    return {
+        "nome": row["nome"],
+        "tipo": row["tipo"],
+        "credor": row.get("credor") or "",
+        "status": STATUS_DIVIDA_ATIVA,
+        "saldo": 0.0,
+        "taxa_juros_am": 0.0,
+        "parcela_mensal": float(row["parcela_sugerida"]),
+        "indexador": row.get("indexador") or "pre",
+        "sistema_amortizacao": row.get("sistema_amortizacao") or "price",
+        "pessoa": _SEM_PESSOA,
+        "categoria": row["categoria"] or _SEM_CATEGORIA,
+        "descricao_recorrente": row["nome"],
+    }
 
 
-def _bloco_sugestao(row, prefixo: str, i: int) -> None:
-    cols = st.columns([3, 2, 1])
+def _bloco_sugestao(row, prefixo: str, i: int, fichas: dict[str, int]) -> None:
+    chave = f"{prefixo}_{i}_{str(row['nome'])[:20]}"
+    cols = st.columns([3, 1.6, 3, 1.2, 1.5], vertical_alignment="center")
     cols[0].markdown(
         _md(f"**{row['nome']}** · {rotulo_tipo_divida(row['tipo'])} ({int(row['meses'])} meses)")
     )
     cols[1].caption(f"Parcela média {formatar_brl_md(float(row['parcela_sugerida']))}")
     with cols[2]:
-        _botao_preencher(row, f"{prefixo}_{i}_{str(row['nome'])[:20]}")
+        alvo = st.selectbox(
+            "Vincular a uma ficha",
+            list(fichas.keys()),
+            index=None,
+            placeholder="Já tenho a ficha: escolher…",
+            label_visibility="collapsed",
+            key=f"{chave}_alvo",
+        )
+    with cols[3]:
+        if st.button("Vincular", key=f"{chave}_vinc", disabled=alvo is None):
+            vincular_recorrente(fichas[str(alvo)], str(row["nome"]))
+            invalidar_cache()
+            st.toast(_md(f"{row['nome']} vinculado a {alvo}."))
+            st.rerun()
+    with cols[4]:
+        if st.button("Criar ficha", key=f"{chave}_criar"):
+            st.session_state["divida_prefill"] = _prefill_de_sugestao(row)
+            st.rerun()
 
 
 def _sugestoes(lancamentos: pd.DataFrame, dividas: pd.DataFrame) -> None:
     sug = sugerir_a_partir_de_recorrentes(lancamentos, dividas)
     if sug.empty:
         return
+    fichas: dict[str, int] = {}
+    if not dividas.empty:
+        for _, d in dividas[dividas["status"] != "quitada"].iterrows():
+            fichas[_rotulo_editar(str(d["nome"]), int(d["id"]))] = int(d["id"])
     contratos = sug[sug["tipo_recorrente"] != "fatura_cartao"]
     faturas = sug[sug["tipo_recorrente"] == "fatura_cartao"]
 
     if not contratos.empty:
         st.subheader("Detectado nos lançamentos")
         st.caption(
-            "Financiamentos e empréstimos ainda sem ficha. "
-            "A parcela vem da média mensal; o resto você copia do contrato."
+            "Pagamentos mensais que parecem financiamento ou empréstimo e ainda não estão "
+            "ligados a uma ficha. Se a ficha já existe, escolha e clique em Vincular; "
+            "senão, crie uma."
         )
         for i, (_, row) in enumerate(contratos.iterrows()):
-            _bloco_sugestao(row, "sug", i)
+            _bloco_sugestao(row, "sug", i, fichas)
 
     if not faturas.empty:
         with st.expander("Faturas de cartão (só cadastre se o rotativo for dívida)"):
@@ -1187,7 +1224,7 @@ def _sugestoes(lancamentos: pd.DataFrame, dividas: pd.DataFrame) -> None:
                 "Cadastre só se houver saldo rotativo, parcelamento longo ou atraso."
             )
             for i, (_, row) in enumerate(faturas.iterrows()):
-                _bloco_sugestao(row, "sug_fat", i)
+                _bloco_sugestao(row, "sug_fat", i, fichas)
 
 
 # --------------------------------------------------------------------------
@@ -1458,6 +1495,31 @@ def _aba_destruidor(ativas: pd.DataFrame, lancamentos: pd.DataFrame | None) -> N
 # --------------------------------------------------------------------------
 
 
+def _abrir_ficha_se_pedido(
+    enr: pd.DataFrame, credores: list[str], recorrentes: list[str]
+) -> None:
+    """Abre o diálogo da ficha quando a tabela, o botão ou uma sugestão pediu."""
+    alvo = st.session_state.pop(_ABRIR, None)
+    prefill = st.session_state.pop("divida_prefill", None)
+    titulo = "Nova dívida"
+    divida_id: int | None = None
+    if prefill:
+        _carregar_ficha(prefill)
+        titulo = f"Nova dívida: {prefill.get('nome')}"
+    elif alvo == _NOVA:
+        _carregar_ficha(_defaults_ficha())
+    elif alvo is not None and not enr.empty:
+        match = enr[enr["id"] == int(alvo)]
+        if match.empty:
+            return
+        divida_id = int(alvo)
+        _carregar_ficha(_row_para_ficha(match.iloc[0]))
+        titulo = f"Editar: {match.iloc[0]['nome']}"
+    else:
+        return
+    st.dialog(titulo, width="large")(_form_divida)(divida_id, credores, recorrentes)
+
+
 def render() -> None:
     st.title("Dívidas")
     st.caption(
@@ -1476,17 +1538,22 @@ def render() -> None:
     st.divider()
 
     lanc = carregar_lancamentos()
+    credores = (
+        sorted({str(c).strip() for c in df["credor"] if str(c or "").strip()})
+        if not df.empty and "credor" in df.columns
+        else []
+    )
+    recorrentes: list[str] = []
+    if lanc is not None and not lanc.empty:
+        padroes = padroes_de_divida(lanc)
+        if not padroes.empty:
+            recorrentes = [str(d) for d in padroes["descricao"]]
+
     aba_cad, aba_des = st.tabs(["Cadastro", "Destruidor"])
     with aba_cad:
+        if st.button("+ Nova dívida", type="primary", key="divida_nova"):
+            st.session_state[_ABRIR] = _NOVA
         _tabela_cadastro(ativas)
-        st.divider()
-        st.subheader("Ficha")
-        credores = (
-            sorted({str(c).strip() for c in df["credor"] if str(c or "").strip()})
-            if not df.empty and "credor" in df.columns
-            else []
-        )
-        _form_divida(ativas, credores)
         st.divider()
         if lanc is not None and not lanc.empty:
             _sugestoes(lanc, df)
@@ -1496,6 +1563,8 @@ def render() -> None:
 
     with aba_des:
         _aba_destruidor(ativas, lanc)
+
+    _abrir_ficha_se_pedido(enr, credores, recorrentes)
 
 
 render()

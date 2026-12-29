@@ -836,6 +836,7 @@ def test_dividas_credor_aceita_banco_da_lista_e_digitado(banco_temporario):
 
     salvar_divida(nome="Antiga", saldo=100, parcela_mensal=10, credor="Cooperativa X")
     at = AppTest.from_file(str(RAIZ / "app/paginas/dividas.py"), default_timeout=30)
+    at.session_state["divida_abrir"] = "nova"
     at.run()
     assert not at.exception
     credor = next(w for w in at.selectbox if w.label == "Credor / banco")
@@ -843,3 +844,34 @@ def test_dividas_credor_aceita_banco_da_lista_e_digitado(banco_temporario):
     assert "BV Financeira" in credor.options
     assert "Cooperativa X" in credor.options
     assert credor.value is None
+
+
+def test_dividas_abrir_por_id_carrega_a_ficha(banco_temporario):
+    """Clique na tabela grava `divida_abrir` com o id; o diálogo abre com a ficha."""
+    from db.repository import salvar_divida
+
+    did = salvar_divida(
+        nome="Carro BV",
+        saldo=0,
+        parcela_mensal=1387.89,
+        parcelas_totais=48,
+        credor="BV Financeira",
+        taxa_juros_am=1.7,
+    )
+    at = AppTest.from_file(str(RAIZ / "app/paginas/dividas.py"), default_timeout=30)
+    at.session_state["divida_abrir"] = did
+    at.run()
+    assert not at.exception
+    assert "Carro BV" in [w.value for w in at.text_input]
+    credor = next(w for w in at.selectbox if w.label == "Credor / banco")
+    assert credor.value == "BV Financeira"
+
+
+def test_dividas_botao_nova_abre_ficha_vazia(banco_temporario):
+    at = AppTest.from_file(str(RAIZ / "app/paginas/dividas.py"), default_timeout=30)
+    at.run()
+    assert not [w for w in at.text_input if w.label == "Nome"]
+    at.button(key="divida_nova").click().run()
+    assert not at.exception
+    nome = next(w for w in at.text_input if w.label == "Nome")
+    assert nome.value == ""

@@ -327,6 +327,9 @@ class Divida(SQLModel, table=True):
     seguros_mensais: Decimal | None = Field(default=None, max_digits=12, decimal_places=2)
     saldo_em: date | None = Field(default=None)
     parcelas_pagas_em: date | None = Field(default=None)
+    # Descrição do lançamento recorrente que paga esta dívida (vínculo com
+    # "Detectado nos lançamentos"). Comparação sem caixa/espaços nas pontas.
+    descricao_recorrente: str | None = Field(default=None)
 
     pessoa_id: int | None = Field(default=None, foreign_key="pessoa.id", index=True)
     categoria_id: int | None = Field(default=None, foreign_key="categoria.id", index=True)
