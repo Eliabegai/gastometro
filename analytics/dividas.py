@@ -351,6 +351,9 @@ class SituacaoDivida:
     parcelas_pagas: int | None = None
     parcelas_restantes: int | None = None
     ja_pago: float | None = None
+    ja_pago_estimado: bool = False
+    valor_financiado: float | None = None
+    valor_financiado_estimado: bool = False
     falta_pagar: float | None = None
     juros_futuros: float | None = None
     pct_quitado: float | None = None
@@ -502,10 +505,12 @@ def _saldo_informado_hoje(
         vencs = vencs[: max(restantes_ref, 0)]
     amort_sac: float | None = None
     if _eh_sac(d):
-        if d.valor_financiado and d.totais:
-            amort_sac = float(d.valor_financiado) / int(d.totais)
-        elif restantes_ref:
+        # O saldo do extrato já inclui a correção (TR): a amortização atual é
+        # saldo / parcelas restantes, não valor financiado / prazo.
+        if restantes_ref:
             amort_sac = s / restantes_ref
+        elif d.valor_financiado and d.totais:
+            amort_sac = float(d.valor_financiado) / int(d.totais)
     anterior = d.saldo_em
     for v in vencs:
         if amort_sac is not None:
@@ -696,10 +701,30 @@ def situacao_divida(d: DadosDivida, hoje: date | None = None) -> SituacaoDivida:
             )
         )
 
-    ja_pago = float(pagas) * parcela if pagas and not _eh_sac(d) else None
+    ja_pago: float | None = None
+    ja_pago_estimado = False
+    vf_final: float | None = vf if vf_valido else None
+    vf_estimado = False
+    if _eh_sac(d) and d.totais and pagas is not None:
+        n_tot = int(d.totais)
+        amort_hist: float | None = None
+        if vf_valido:
+            amort_hist = vf / n_tot
+        elif restantes:
+            amort_hist = saldo / restantes
+        if amort_hist is not None:
+            if not vf_valido:
+                vf_final, vf_estimado = amort_hist * n_tot, True
+            if pagas:
+                # Parcela k do SAC = amortização + juros sobre o saldo antes dela.
+                soma_saldos = pagas * (n_tot + 1) - pagas * (pagas + 1) / 2.0
+                ja_pago = pagas * amort_hist + i * amort_hist * soma_saldos + seguros * pagas
+                ja_pago_estimado = True
+    elif pagas:
+        ja_pago = float(pagas) * parcela
     pct: float | None = None
-    if vf_valido:
-        pct = min(max(1.0 - saldo / vf, 0.0), 1.0)
+    if vf_final:
+        pct = min(max(1.0 - saldo / vf_final, 0.0), 1.0)
     elif d.totais and pagas is not None:
         pct = pagas / int(d.totais)
 
@@ -720,6 +745,9 @@ def situacao_divida(d: DadosDivida, hoje: date | None = None) -> SituacaoDivida:
         parcelas_pagas=pagas,
         parcelas_restantes=restantes,
         ja_pago=round(ja_pago, 2) if ja_pago is not None else None,
+        ja_pago_estimado=ja_pago_estimado,
+        valor_financiado=round(vf_final, 2) if vf_final is not None else None,
+        valor_financiado_estimado=vf_estimado,
         falta_pagar=round(falta, 2) if falta is not None else None,
         juros_futuros=round(juros_futuros, 2) if juros_futuros is not None else None,
         pct_quitado=pct,
@@ -814,6 +842,9 @@ COLUNAS_SITUACAO = [
     "parcelas_pagas_hoje",
     "parcelas_restantes",
     "ja_pago",
+    "ja_pago_estimado",
+    "valor_financiado_calc",
+    "valor_financiado_estimado",
     "falta_pagar",
     "juros_futuros",
     "pct_quitado",
@@ -859,6 +890,9 @@ def enriquecer_dividas(df: pd.DataFrame, hoje: date | None = None) -> pd.DataFra
                     "parcelas_pagas_hoje": dados.totais,
                     "parcelas_restantes": 0 if dados.totais else None,
                     "ja_pago": None,
+                    "ja_pago_estimado": False,
+                    "valor_financiado_calc": dados.valor_financiado,
+                    "valor_financiado_estimado": False,
                     "falta_pagar": 0.0,
                     "juros_futuros": 0.0,
                     "pct_quitado": 1.0,
@@ -884,6 +918,9 @@ def enriquecer_dividas(df: pd.DataFrame, hoje: date | None = None) -> pd.DataFra
                 "parcelas_pagas_hoje": s.parcelas_pagas,
                 "parcelas_restantes": s.parcelas_restantes,
                 "ja_pago": s.ja_pago,
+                "ja_pago_estimado": s.ja_pago_estimado,
+                "valor_financiado_calc": s.valor_financiado,
+                "valor_financiado_estimado": s.valor_financiado_estimado,
                 "falta_pagar": s.falta_pagar,
                 "juros_futuros": s.juros_futuros,
                 "pct_quitado": s.pct_quitado,

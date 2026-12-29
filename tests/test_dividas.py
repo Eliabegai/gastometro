@@ -595,3 +595,40 @@ def test_taxa_implicita_datas_contrato_3200():
     vencs = [somar_meses(date(2026, 6, 10), k, 10) for k in range(12)]
     taxa = taxa_implicita_datas(3268.14, date(2026, 5, 11), vencs, 327.04)
     assert taxa is not None and abs(taxa - 2.95) < 0.03
+
+
+def test_sac_sem_valor_financiado_estima_ja_pago_e_financiado():
+    d = DadosDivida(
+        sistema="sac",
+        parcela=1569.32,
+        totais=360,
+        pagas=55,
+        pagas_em=HOJE,
+        dia=11,
+        taxa_am=mensal_de_anual(8.99),
+        saldo_informado=143592.69,
+        saldo_em=date(2026, 9, 14),
+        seguros=77.58,
+    )
+    s = situacao_divida(d, HOJE)
+    assert s.fonte_saldo == FONTE_BANCO
+    assert s.saldo < 143592.69  # 3 parcelas venceram depois do extrato
+    assert s.ja_pago_estimado and s.ja_pago is not None
+    assert 85_000 < s.ja_pago < 100_000
+    assert s.valor_financiado_estimado and s.valor_financiado is not None
+    assert abs(s.valor_financiado - s.saldo / 305 * 360) < 1
+    assert s.pct_quitado is not None and abs(s.pct_quitado - 55 / 360) < 0.01
+
+
+def test_sac_com_valor_financiado_informado_nao_estima():
+    d = DadosDivida(
+        sistema="sac",
+        parcela=1500.0,
+        totais=360,
+        primeira=date(2023, 1, 10),
+        taxa_am=0.7,
+        valor_financiado=180000.0,
+    )
+    s = situacao_divida(d, date(2026, 12, 10))
+    assert s.valor_financiado == 180000.0 and not s.valor_financiado_estimado
+    assert s.ja_pago_estimado  # parcelas do SAC variam: sempre estimado

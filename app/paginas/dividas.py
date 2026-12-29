@@ -360,7 +360,10 @@ def _tabela_cadastro(enr: pd.DataFrame) -> None:
 
     v["Parcelas"] = v.apply(parcelas, axis=1)
     v["% quitado"] = v["pct_quitado"].map(lambda p: p * 100 if _float_ou_none(p) is not None else None)
-    v["Já pago"] = _serie_brl(v["ja_pago"])
+    v["Já pago"] = [
+        ("≈ " if bool(est) else "") + _brl_ou_traco(val) if _float_ou_none(val) is not None else "—"
+        for val, est in zip(v["ja_pago"], v["ja_pago_estimado"], strict=True)
+    ]
     v["Falta pagar"] = _serie_brl(v["falta_pagar"])
     v["Para quitar hoje"] = _serie_brl(v["saldo_atual"])
     v["Origem do saldo"] = v["fonte_saldo"].map(lambda f: ROTULO_FONTE.get(f, "—"))
@@ -403,10 +406,13 @@ def _tabela_cadastro(enr: pd.DataFrame) -> None:
                 min_value=0,
                 max_value=100,
                 format="%.0f%%",
-                help="Pelo valor financiado, quando informado; senão pelas parcelas.",
+                help="Pelo valor financiado (informado ou, no SAC, estimado); senão pelas "
+                "parcelas.",
             ),
             "Já pago": st.column_config.TextColumn(
-                alignment="right", help="Parcelas pagas × valor da parcela."
+                alignment="right",
+                help="Parcelas pagas × valor da parcela. No SAC (≈), estimado pela "
+                "amortização fixa + juros de cada parcela.",
             ),
             "Falta pagar": st.column_config.TextColumn(
                 alignment="right", help="Todas as parcelas que ainda vão vencer, com juros."
@@ -793,6 +799,8 @@ def _campos_imovel(rev: int, ficha: dict, tipo: str, hoje: date) -> dict:
             step=100.0,
             value=saldo_ini,
             key=_k(rev, "i_saldo"),
+            help="O valor para quitar na data do extrato. O app projeta até hoje, "
+            "descontando as parcelas que venceram depois dessa data.",
         )
     with c2:
         saldo_em_ficha = ficha.get("saldo_em") or hoje
@@ -850,7 +858,16 @@ def _campos_imovel(rev: int, ficha: dict, tipo: str, hoje: date) -> dict:
             help="Seguro MIP + seguro DFI + taxa de administração. Não reduzem o saldo.",
         )
     with c8:
-        st.empty()
+        vf = st.number_input(
+            "Valor financiado (R$), opcional",
+            min_value=0.0,
+            step=1000.0,
+            value=_float_ou_none(ficha.get("valor_financiado")),
+            key=_k(rev, "i_vf"),
+            placeholder="o app estima",
+            help="No contrato da Caixa: 'Valor do financiamento'. Sem ele, o app estima "
+            "pelo saldo e pelas parcelas (SAC).",
+        )
     sistema, indexador = _sistema_indexador(rev, GRUPO_IMOVEL, ficha, tipo)
 
     pagas_val, pagas_em = _resolver_pagas(ficha, _int_ou_none(pagas), pagas_ini, hoje)
@@ -860,7 +877,7 @@ def _campos_imovel(rev: int, ficha: dict, tipo: str, hoje: date) -> dict:
     else:
         saldo_val, saldo_em = (float(saldo_num), data_extrato) if saldo_num else (0.0, None)
     return {
-        "valor_financiado": ficha.get("valor_financiado"),
+        "valor_financiado": _float_ou_none(vf) or None,
         "parcelas_totais": int(totais) if totais else None,
         "parcela_mensal": float(parcela or 0),
         "data_primeira_parcela": ficha.get("data_primeira_parcela"),
@@ -975,10 +992,19 @@ def _preview(sit: SituacaoDivida, campos: dict) -> None:
             f"Pagando {formatar_brl(float(campos['parcela_mensal']))} por mês, termina em "
             f"**{mes_ano(sit.termina_em)}** ({_meses_em_texto(sit.prazo_meses)})."
         )
+    if sit.ja_pago is not None:
+        partes.append(
+            f"Já pago: **{'≈ ' if sit.ja_pago_estimado else ''}{formatar_brl(sit.ja_pago)}**."
+        )
     if sit.falta_pagar is not None:
         partes.append(f"Falta pagar **{formatar_brl(sit.falta_pagar)}**.")
     aprox = "≈ " if sit.fonte_saldo == FONTE_CALCULADO else ""
     partes.append(f"Para quitar hoje: **{aprox}{formatar_brl(sit.saldo)}**.")
+    if sit.valor_financiado is not None and sit.valor_financiado_estimado:
+        partes.append(
+            f"Valor financiado estimado: ≈ {formatar_brl(sit.valor_financiado)}"
+            f" ({_pct((sit.pct_quitado or 0) * 100, 0)} quitado)."
+        )
     if sit.juros_futuros:
         partes.append(
             f"Quitando hoje, você deixa de pagar {aprox}{formatar_brl(sit.juros_futuros)} de juros."
@@ -989,6 +1015,12 @@ def _preview(sit: SituacaoDivida, campos: dict) -> None:
     taxa += "."
     partes.append(taxa)
     st.info(_md(" ".join(partes)))
+    if sit.ja_pago_estimado:
+        st.caption(
+            "Já pago estimado pela regra do SAC (amortização fixa + juros sobre o saldo), "
+            "com os seguros de hoje. Correções da TR e mudanças de seguro no passado "
+            "não entram."
+        )
     for a in sit.alertas:
         if a.codigo in ALERTAS_BLOQUEANTES:
             st.error(_md(a.texto))
