@@ -13,6 +13,7 @@ from __future__ import annotations
 from sqlmodel import Session, select
 
 from categorias import CATEGORIAS
+from db.contexto import principal_ou_atual
 from db.engine import garantir_schema, get_session
 from db.models import (
     TIPO_CATEGORIA_DESPESA,
@@ -121,8 +122,11 @@ def seed_inicial() -> dict[str, int]:
     """
     garantir_schema()
     with get_session() as session:
-        mapa = _semear_pessoas(session)
-        _semear_contas(session, mapa)
+        # Pessoas e cartões da casa só no espaço principal. Num espaço novo,
+        # as pessoas surgem dos PDFs importados (titular da fatura).
+        if principal_ou_atual() is None:
+            mapa = _semear_pessoas(session)
+            _semear_contas(session, mapa)
         _semear_categorias(session)
         session.flush()
         totais = {
@@ -133,11 +137,21 @@ def seed_inicial() -> dict[str, int]:
     return totais
 
 
+def _main() -> None:
+    """Subida do container: migra e semeia todos os espaços."""
+    from db.contexto import usar_espaco
+    from db.espacos import listar_espacos
+
+    for espaco in listar_espacos():
+        with usar_espaco(espaco):
+            totais = seed_inicial()
+        print(
+            f"Seed concluído [{espaco.slug}]:"
+            f" {totais['pessoas']} pessoas,"
+            f" {totais['contas']} contas,"
+            f" {totais['categorias']} categorias."
+        )
+
+
 if __name__ == "__main__":
-    totais = seed_inicial()
-    print(
-        "Seed concluído. Totais atuais no banco:"
-        f" {totais['pessoas']} pessoas,"
-        f" {totais['contas']} contas,"
-        f" {totais['categorias']} categorias."
-    )
+    _main()

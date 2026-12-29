@@ -28,7 +28,7 @@ load_dotenv(_RAIZ_PROJETO / ".env", override=False)
 
 import streamlit as st
 
-from app.auth import exigir_acesso, renderizar_barra_usuario
+from app.auth import exigir_acesso, renderizar_barra_usuario, usuario_eh_admin
 
 RAIZ = Path(__file__).resolve().parent
 PAGINAS = RAIZ / "paginas"
@@ -36,12 +36,15 @@ PAGINAS = RAIZ / "paginas"
 
 def _bootstrap_banco() -> None:
     """Garante migrations aplicadas + seed inicial. No-op em re-runs."""
-    if st.session_state.get("_gastometro_bootstrap_ok"):
+    from db.contexto import chave_espaco
+
+    chave = f"_gastometro_bootstrap_ok:{chave_espaco()}"
+    if st.session_state.get(chave):
         return
     from db.seed import seed_inicial
 
     seed_inicial()
-    st.session_state["_gastometro_bootstrap_ok"] = True
+    st.session_state[chave] = True
 
 
 def main() -> None:
@@ -122,6 +125,14 @@ def main() -> None:
             ),
         ],
     }
+    if usuario_eh_admin():
+        paginas["Configuração"].append(
+            st.Page(
+                str(PAGINAS / "usuarios.py"),
+                title="Usuários",
+                icon=":material/group:",
+            )
+        )
 
     nav = st.navigation(paginas, position="sidebar")
     nav.run()

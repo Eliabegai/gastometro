@@ -321,6 +321,21 @@ def _carregar_categorias_usuario() -> dict[str, str]:
     e segue silenciosamente (override é opcional)."""
     if not CATEGORIAS_USUARIO_ARQUIVO.exists():
         return {}
+    return dict(_ler_categorias_usuario_json())
+
+
+def _categorias_usuario_do_espaco() -> dict[str, str]:
+    """O JSON antigo é do espaço principal; outros espaços não o herdam."""
+    from db.contexto import principal_ou_atual
+
+    if principal_ou_atual() is not None:
+        return {}
+    return _carregar_categorias_usuario()
+
+
+def _ler_categorias_usuario_json() -> dict[str, str]:
+    if not CATEGORIAS_USUARIO_ARQUIVO.exists():
+        return {}
     try:
         with CATEGORIAS_USUARIO_ARQUIVO.open(encoding="utf-8") as f:
             dados = json.load(f)
@@ -363,7 +378,7 @@ def categorizar(descricao: str) -> str:
     if not descricao:
         return "Outros Gastos"
 
-    usuario = _carregar_categorias_usuario()
+    usuario = _categorias_usuario_do_espaco()
     if usuario:
         norm = _normalizar(descricao)
         if norm in usuario:

@@ -15,6 +15,7 @@ são compartilhadas entre páginas e sincronizadas com `st.query_params`
 
 from __future__ import annotations
 
+import functools
 from datetime import date
 from typing import Any
 
@@ -22,6 +23,7 @@ import pandas as pd
 import streamlit as st
 
 from app.estado import CHAVE_ANO, CHAVE_LANC_DATA, CHAVE_MES, CHAVE_MODO
+from db.contexto import chave_espaco
 from db.repository import listar_faturas_df, listar_lancamentos_df
 from parsers.base import MES_POR_NUMERO
 
@@ -69,7 +71,34 @@ def chave_ord_ref_iso(iso: str) -> tuple[int, int]:
         return (0, 0)
 
 
-@st.cache_data(ttl=30, show_spinner="Lendo lançamentos do banco…")
+def cache_por_espaco(**opcoes):
+    """`st.cache_data` com o espaço ativo na chave.
+
+    Sem isso, duas pessoas em espaços diferentes chamando a mesma função com
+    os mesmos argumentos receberiam o resultado cacheado uma da outra.
+    """
+
+    def decorar(func):
+        def com_espaco(espaco: str, *args, **kwargs):
+            return func(*args, **kwargs)
+
+        # A chave do cache do Streamlit usa módulo + nome qualificado + fonte;
+        # sem isto, todas as funções decoradas dividiriam o mesmo cache.
+        com_espaco.__module__ = func.__module__
+        com_espaco.__qualname__ = f"{func.__qualname__}[por_espaco]"
+        cacheada = st.cache_data(**opcoes)(com_espaco)
+
+        @functools.wraps(func)
+        def chamar(*args, **kwargs):
+            return cacheada(chave_espaco(), *args, **kwargs)
+
+        chamar.clear = cacheada.clear  # type: ignore[attr-defined]
+        return chamar
+
+    return decorar
+
+
+@cache_por_espaco(ttl=30, show_spinner="Lendo lançamentos do banco…")
 def carregar_lancamentos(sinal_estorno_negativo: bool = True) -> pd.DataFrame:
     """Wrapper cacheado em torno de `listar_lancamentos_df`.
 
@@ -80,7 +109,7 @@ def carregar_lancamentos(sinal_estorno_negativo: bool = True) -> pd.DataFrame:
     return listar_lancamentos_df(sinal_estorno_negativo=sinal_estorno_negativo)
 
 
-@st.cache_data(ttl=30, show_spinner="Lendo faturas do banco…")
+@cache_por_espaco(ttl=30, show_spinner="Lendo faturas do banco…")
 def carregar_faturas() -> pd.DataFrame:
     return listar_faturas_df()
 

@@ -39,6 +39,8 @@ import sys
 from pathlib import Path
 from urllib.request import Request, urlopen
 
+from db.contexto import principal_ou_atual
+
 RAIZ = Path(__file__).resolve().parent.parent
 DADOS_DIR = RAIZ / "dados"
 ARQUIVO_BAIXADO = DADOS_DIR / "planilha_familiar_baixada.xlsx"
@@ -50,20 +52,36 @@ _XLSX_MAGIC = b"PK\x03\x04"
 _TIMEOUT_DEFAULT = 30.0
 
 
+def _arquivo_url_cache() -> Path:
+    """Principal: `dados/planilha_url.txt` de sempre; outro espaço: na pasta dele."""
+    espaco = principal_ou_atual()
+    return ARQUIVO_URL_CACHE if espaco is None else espaco.pasta / "planilha_url.txt"
+
+
+def _arquivo_baixado() -> Path:
+    espaco = principal_ou_atual()
+    return ARQUIVO_BAIXADO if espaco is None else espaco.pasta / ARQUIVO_BAIXADO.name
+
+
 def url_salva() -> str:
     """Lê a URL salva (UI > arquivo de cache > variável de ambiente)."""
-    if ARQUIVO_URL_CACHE.exists():
-        texto = ARQUIVO_URL_CACHE.read_text(encoding="utf-8").strip()
+    cache = _arquivo_url_cache()
+    if cache.exists():
+        texto = cache.read_text(encoding="utf-8").strip()
         if texto:
             return texto
+    # A variável de ambiente é do dono da instalação: só vale no principal.
+    if principal_ou_atual() is not None:
+        return ""
     return os.environ.get(ENV_URL, "").strip()
 
 
 def salvar_url(url: str) -> Path:
     """Persiste a URL pra próximos runs (CLI ou UI)."""
-    DADOS_DIR.mkdir(parents=True, exist_ok=True)
-    ARQUIVO_URL_CACHE.write_text(url.strip() + "\n", encoding="utf-8")
-    return ARQUIVO_URL_CACHE
+    cache = _arquivo_url_cache()
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(url.strip() + "\n", encoding="utf-8")
+    return cache
 
 
 def normalizar_url(url: str) -> str:
@@ -113,7 +131,7 @@ def baixar(
         )
 
     url_exp = normalizar_url(url_efetiva)
-    destino = destino or ARQUIVO_BAIXADO
+    destino = destino or _arquivo_baixado()
     destino.parent.mkdir(parents=True, exist_ok=True)
 
     req = Request(url_exp, headers={"User-Agent": "gastometro/1.0"})

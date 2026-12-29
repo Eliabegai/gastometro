@@ -25,6 +25,7 @@ from app.estado import (
     persistir_globais,
 )
 from app.helpers import (
+    cache_por_espaco,
     carregar_lancamentos,
     filtrar_por_ano,
     formatar_brl,
@@ -47,14 +48,14 @@ from db.repository import (
 )
 
 
-@st.cache_data(ttl=30, show_spinner=False)
+@cache_por_espaco(ttl=30, show_spinner=False)
 def _pessoas() -> list[str]:
     with get_session() as session:
         nomes = session.exec(select(Pessoa.nome).where(Pessoa.ativo == True)).all()  # noqa: E712
     return sorted(nomes)
 
 
-@st.cache_data(ttl=30, show_spinner=False)
+@cache_por_espaco(ttl=30, show_spinner=False)
 def _categorias_despesa() -> list[str]:
     with get_session() as session:
         nomes = session.exec(

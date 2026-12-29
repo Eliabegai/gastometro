@@ -14,6 +14,7 @@ import streamlit as st
 
 from app.helpers import invalidar_cache
 from app.paginas._importar_pdfs import render_uploader
+from db.contexto import pasta_saida
 from imports.baixar_planilha_familiar import (
     baixar,
     salvar_url,
@@ -120,7 +121,7 @@ def _render_planilha_familiar() -> None:
         if regerar_xlsx and resultado.inseridos > 0:
             from export.excel import regenerar_planilha_do_banco
 
-            destino_xlsx = Path("saida") / "gastometro.xlsx"
+            destino_xlsx = pasta_saida() / "gastometro.xlsx"
             destino_xlsx.parent.mkdir(parents=True, exist_ok=True)
             regenerar_planilha_do_banco(destino_xlsx)
             st.success(f"Excel regenerado: `{destino_xlsx}`")

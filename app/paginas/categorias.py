@@ -31,6 +31,7 @@ from app.estado import (
     persistir_globais,
 )
 from app.helpers import (
+    cache_por_espaco,
     carregar_lancamentos,
     filtrar_por_ano,
     invalidar_cache,
@@ -51,7 +52,7 @@ MODO_ANUAL = "Ano inteiro"
 MODO_MENSAL = "Mensal"
 
 
-@st.cache_data(ttl=30, show_spinner=False)
+@cache_por_espaco(ttl=30, show_spinner=False)
 def _categorias_disponiveis() -> list[str]:
     """Nomes de todas as categorias do banco (despesa + receita)."""
     with get_session() as session:

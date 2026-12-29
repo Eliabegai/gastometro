@@ -14,6 +14,9 @@ Configuração via variáveis de ambiente (todas opcionais):
 
 Carrega `.env` da raiz do projeto se python-dotenv estiver disponível
 e o arquivo existir.
+
+Com separação por espaço (`db/contexto.py`), a URL vem do espaço ativo e
+cada espaço tem a própria engine (cache por URL).
 """
 
 from __future__ import annotations
@@ -21,7 +24,7 @@ from __future__ import annotations
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
-from functools import lru_cache
+from functools import cache
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -29,25 +32,25 @@ from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from sqlmodel import Session, create_engine
 
-RAIZ = Path(__file__).resolve().parent.parent
+from db.contexto import RAIZ, dir_dados_base, espaco_atual, pasta_dados
 
 load_dotenv(RAIZ / ".env", override=False)
 
 
 def _dir_dados() -> Path:
-    """Pasta onde o banco vive quando usando SQLite local."""
-    override = os.getenv("GASTOMETRO_DADOS_DIR")
-    base = Path(override).expanduser().resolve() if override else RAIZ / "dados"
-    base.mkdir(parents=True, exist_ok=True)
-    return base
+    """Pasta de dados do espaço ativo (a raiz dos dados no principal)."""
+    return pasta_dados()
 
 
 def url_padrao() -> str:
-    """Resolve a URL final do banco, com defaults sensatos pra dev local."""
+    """URL do banco do espaço ativo; no principal, a configuração de sempre."""
+    espaco = espaco_atual()
+    if espaco is not None:
+        return espaco.url
     explicita = os.getenv("GASTOMETRO_DB_URL")
     if explicita:
         return explicita
-    db_path = _dir_dados() / "gastometro.db"
+    db_path = dir_dados_base() / "gastometro.db"
     return f"sqlite:///{db_path}"
 
 
@@ -55,14 +58,22 @@ def _echo() -> bool:
     return os.getenv("GASTOMETRO_ECHO_SQL", "").strip().lower() in {"1", "true", "yes"}
 
 
-@lru_cache(maxsize=1)
 def get_engine() -> Engine:
-    """Engine global cacheada — uma por processo.
+    """Engine do espaço ativo (uma por banco, reaproveitada)."""
+    return _engine_para(url_padrao())
+
+
+@cache
+def _engine_para(url: str) -> Engine:
+    """Cria a engine de `url`.
 
     Habilita PRAGMA foreign_keys em SQLite (não é o default).
     Pra Postgres/outros, é no-op.
     """
-    url = url_padrao()
+    if url.startswith("sqlite:///"):
+        Path(url.removeprefix("sqlite:///")).expanduser().parent.mkdir(
+            parents=True, exist_ok=True
+        )
     connect_args: dict = {}
     if url.startswith("sqlite"):
         connect_args["check_same_thread"] = False
@@ -75,6 +86,7 @@ def get_engine() -> Engine:
             cursor.execute("PRAGMA foreign_keys=ON")
             cursor.close()
 
+    _ENGINES.append(eng)
     return eng
 
 
@@ -91,8 +103,15 @@ def get_session() -> Iterator[Session]:
 
 
 def resetar_engine_cache() -> None:
-    """Força recriação da engine na próxima chamada. Útil em testes."""
-    get_engine.cache_clear()
+    """Fecha e descarta as engines; a próxima chamada recria. Útil em testes."""
+    for eng in _ENGINES:
+        eng.dispose()
+    _ENGINES.clear()
+    _engine_para.cache_clear()
+
+
+# Engines já criadas (para `resetar_engine_cache` fechar as conexões).
+_ENGINES: list[Engine] = []
 
 
 def garantir_schema() -> None:
@@ -107,7 +126,12 @@ def garantir_schema() -> None:
 
     from alembic import command
 
+    url = url_padrao()
+    if url.startswith("sqlite:///"):
+        Path(url.removeprefix("sqlite:///")).expanduser().parent.mkdir(
+            parents=True, exist_ok=True
+        )
     cfg = Config(str(RAIZ / "alembic.ini"))
     cfg.set_main_option("script_location", str(RAIZ / "alembic"))
-    cfg.set_main_option("sqlalchemy.url", url_padrao())
+    cfg.set_main_option("sqlalchemy.url", url)
     command.upgrade(cfg, "head")

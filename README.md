@@ -632,6 +632,34 @@ GASTOMETRO_AUTH_ENABLED=true
 GASTOMETRO_ALLOWED_EMAILS=voce@gmail.com,outro@gmail.com
 ```
 
+### Vários usuários (espaços e convites)
+
+Cada **espaço** é uma casa/conta com banco, PDFs, backups e preferências
+próprios. Ninguém vê os dados de outro espaço; quem está no mesmo espaço
+(ex.: um casal) vê e edita os mesmos dados.
+
+- **Espaço principal:** os dados de antes continuam onde estavam
+  (`dados/gastometro.db`, `entrada/`). Os e-mails de
+  `GASTOMETRO_ALLOWED_EMAILS` entram nele como donos.
+- **Novos espaços:** em `dados/espacos/<slug>/` (banco, `entrada/`, `saida/`,
+  `backups/`). No Docker isso fica no volume `/data`.
+- **Convites:** em **Configuração → Usuários** (só administradores:
+  `GASTOMETRO_ADMIN_EMAILS` ou, sem ela, os donos do principal). Convide um
+  e-mail para um espaço novo (a pessoa vira dona) ou para um existente. A
+  pessoa entra com esse Google e clica em *Aceitar convite*. Sem convite,
+  acesso negado.
+- **Google Cloud:** com a tela de consentimento OAuth em modo *Testing*, inclua
+  cada e-mail convidado em *Usuários de teste* (ou publique o app).
+- **Remover acesso** tira o login; os dados do espaço ficam guardados.
+- Controle de membros e convites: `dados/controle.db` (fora dos bancos
+  financeiros).
+- Na subida do container, `python -m db.seed` aplica migrations em todos os
+  espaços. Pelo terminal, use `--espaco <slug>` no `scripts.pacote`
+  (`python -m scripts.pacote espacos` lista os slugs).
+
+Com login desligado (`GASTOMETRO_AUTH_ENABLED=false`, dev local), tudo usa o
+espaço principal.
+
 ### Login Google e proteção de dados (VPS)
 
 Para expor o app na internet **sem vazar dados financeiros**, o
@@ -773,9 +801,11 @@ Ou deixe `GASTOMETRO_AUTH_ENABLED=false` no `.env` (default).
 Para guardar uma cópia, recomeçar com o banco limpo ou levar o app para outra
 máquina, use a página **Configuração → Backup**:
 
-- **Exportar:** *Gerar pacote* → *Baixar pacote*. Um `.zip` com o banco, os PDFs
-  de fatura arquivados em `entrada/` e as configurações (`planilha_url.txt`,
-  `categorias_usuario.json`).
+- **Exportar:** defina uma senha → *Gerar pacote* → *Baixar pacote*. Sai um
+  `.gmbackup` (o `.zip` cifrado com AES-256-GCM, chave derivada da senha por
+  scrypt) com o banco do seu espaço, os PDFs arquivados e as configurações.
+  Só o Gastômetro abre; **sem a senha não há recuperação**. Há a opção de
+  exportar `.zip` sem senha.
 - **Importar:** envie o `.zip`, confira as contagens (pacote × hoje) e confirme.
   O banco atual é **substituído**, com cópia automática em
   `dados/backups/gastometro_<data>_pre_importacao_pacote.db`. PDFs iguais são
@@ -786,10 +816,12 @@ máquina, use a página **Configuração → Backup**:
 Pelo terminal (no Docker, `docker exec -it <container> python -m scripts.pacote ...`):
 
 ```bash
-python -m scripts.pacote exportar ~/gastometro_backup.zip
-python -m scripts.pacote ver ~/gastometro_backup.zip
-python -m scripts.pacote importar ~/gastometro_backup.zip            # pede confirmação
-python -m scripts.pacote importar ~/gastometro_backup.zip --so-pdfs  # mantém o banco
+python -m scripts.pacote exportar ~/backup.gmbackup               # pede a senha
+python -m scripts.pacote ver ~/backup.gmbackup
+python -m scripts.pacote importar ~/backup.gmbackup                # pede confirmação
+python -m scripts.pacote importar ~/backup.gmbackup --so-pdfs      # mantém o banco
+python -m scripts.pacote decifrar ~/backup.gmbackup                # gera o .zip comum
+python -m scripts.pacote --espaco casa-da-maria exportar ~/maria.gmbackup
 ```
 
 Só SQLite. O pacote contém todos os seus dados financeiros: guarde em lugar seguro.

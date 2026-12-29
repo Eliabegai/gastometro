@@ -36,6 +36,7 @@ from sqlmodel import select
 
 from app.helpers import invalidar_cache
 from db.backup import fazer_backup
+from db.contexto import RAIZ, pasta_entrada, pasta_saida
 from db.engine import get_session
 from db.models import Pessoa
 from db.repository import upsert_fatura
@@ -45,10 +46,15 @@ from parsers import extrair_fatura
 
 OPCAO_DETECTAR = "(detectar automaticamente pelo PDF)"
 
-RAIZ = Path(__file__).resolve().parents[2]
-PASTA_ENTRADA = RAIZ / "entrada"
-PASTA_SAIDA = RAIZ / "saida"
 ARQUIVO_SAIDA = "gastometro.xlsx"
+
+
+def _amigavel(caminho: Path) -> str:
+    """Caminho relativo à raiz do projeto quando possível (mais legível)."""
+    try:
+        return str(caminho.relative_to(RAIZ))
+    except ValueError:
+        return f"{caminho.parent.name}/{caminho.name}"
 
 
 def _nome_unico(destino_dir: Path, nome_original: str) -> Path:
@@ -133,11 +139,12 @@ def _processar_uploads(
 
     for upload in arquivos:
         if arquivar:
-            PASTA_ENTRADA.mkdir(parents=True, exist_ok=True)
-            destino = _nome_unico(PASTA_ENTRADA, upload.name)
+            entrada = pasta_entrada()
+            entrada.mkdir(parents=True, exist_ok=True)
+            destino = _nome_unico(entrada, upload.name)
             destino.write_bytes(upload.getvalue())
             res = _processar_um_pdf(destino, pessoa_override=pessoa_override)
-            res["destino"] = str(destino.relative_to(RAIZ))
+            res["destino"] = _amigavel(destino)
         else:
             with tempfile.NamedTemporaryFile(
                 suffix=".pdf", delete=False
@@ -164,10 +171,10 @@ def _processar_uploads(
 
     caminho_excel: str | None = None
     if regerar_xlsx and any(r["novos"] > 0 for r in resultados):
-        destino = PASTA_SAIDA / ARQUIVO_SAIDA
-        PASTA_SAIDA.mkdir(parents=True, exist_ok=True)
+        destino = pasta_saida() / ARQUIVO_SAIDA
+        destino.parent.mkdir(parents=True, exist_ok=True)
         regenerar_planilha_do_banco(destino)
-        caminho_excel = str(destino.relative_to(RAIZ))
+        caminho_excel = _amigavel(destino)
 
     return resultados, caminho_excel
 

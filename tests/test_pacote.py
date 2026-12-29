@@ -153,7 +153,7 @@ def test_cli_exportar_ver_importar(pastas, tmp_path, capsys):
 
     _divida("Carro")
     destino = tmp_path / "bk.zip"
-    assert main(["exportar", str(destino)]) == 0
+    assert main(["exportar", str(destino), "--sem-senha"]) == 0
     assert destino.exists()
     assert main(["ver", str(destino)]) == 0
     assert "dívidas" in capsys.readouterr().out
@@ -169,6 +169,61 @@ def test_pagina_backup_gera_pacote(banco_temporario, pastas):
     at = AppTest.from_file(str(raiz / "app/paginas/backup.py"), default_timeout=30)
     at.run()
     assert not at.exception
+    at.text_input(key="backup_senha").set_value("senha-forte-1")
+    at.text_input(key="backup_senha2").set_value("senha-forte-1")
     at.button(key="backup_gerar").click().run()
     assert not at.exception
     assert any("Pacote pronto" in s.value for s in at.success)
+    _dados, _info, nome = at.session_state["backup_pacote_gerado"]
+    assert nome.endswith(".gmbackup")
+    assert _dados[:8] == pc.MAGIC_CIFRADO
+
+
+def test_pagina_backup_senhas_diferentes(banco_temporario, pastas):
+    from streamlit.testing.v1 import AppTest
+
+    raiz = Path(__file__).resolve().parents[1]
+    at = AppTest.from_file(str(raiz / "app/paginas/backup.py"), default_timeout=30)
+    at.run()
+    at.text_input(key="backup_senha").set_value("senha-forte-1")
+    at.text_input(key="backup_senha2").set_value("outra-senha-2")
+    at.button(key="backup_gerar").click().run()
+    assert any("não conferem" in e.value for e in at.error)
+    assert "backup_pacote_gerado" not in at.session_state
+
+
+def test_pacote_cifrado_ida_e_volta(pastas):
+    entrada, _ = pastas
+    _divida("Carro")
+    (entrada / "f.pdf").write_bytes(b"%PDF")
+    dados, info = pc.exportar_pacote_bytes("senha-forte-1")
+    assert dados[:8] == pc.MAGIC_CIFRADO
+    assert b"gastometro.db" not in dados  # nada legível sem a senha
+    with pytest.raises(pc.SenhaNecessaria):
+        pc.ler_pacote(io.BytesIO(dados))
+    with pytest.raises(pc.SenhaIncorreta):
+        pc.ler_pacote(io.BytesIO(dados), "senha-errada")
+    adulterado = dados[:-1] + bytes([dados[-1] ^ 1])
+    with pytest.raises(pc.SenhaIncorreta):
+        pc.ler_pacote(io.BytesIO(adulterado), "senha-forte-1")
+    _divida("Casa")
+    pc.importar_pacote(io.BytesIO(dados), senha="senha-forte-1")
+    assert _nomes_dividas() == ["Carro"]
+
+
+def test_senha_curta_recusada(pastas):
+    with pytest.raises(pc.PacoteInvalido, match="8 caracteres"):
+        pc.exportar_pacote_bytes("curta")
+
+
+def test_cli_cifrado_e_decifrar(pastas, tmp_path, monkeypatch):
+    from scripts.pacote import main
+
+    monkeypatch.setenv("GASTOMETRO_PACOTE_SENHA", "senha-forte-1")
+    _divida("Carro")
+    assert main(["exportar", str(tmp_path / "bk.zip")]) == 0
+    cifrado = tmp_path / "bk.gmbackup"
+    assert cifrado.exists() and cifrado.read_bytes()[:8] == pc.MAGIC_CIFRADO
+    assert main(["ver", str(cifrado)]) == 0
+    assert main(["decifrar", str(cifrado), str(tmp_path / "aberto.zip")]) == 0
+    assert zipfile.is_zipfile(tmp_path / "aberto.zip")
