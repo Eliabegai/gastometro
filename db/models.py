@@ -317,6 +317,17 @@ class Divida(SQLModel, table=True):
     data_contratacao: date | None = Field(default=None)
     data_fim_prevista: date | None = Field(default=None)
 
+    # Dados do contrato (Quadro Resumo). `saldo` é o valor informado pelo
+    # banco em `saldo_em` (0 = deixar o app calcular); `parcelas_pagas` vale
+    # em `parcelas_pagas_em` e avança sozinho a cada vencimento.
+    valor_financiado: Decimal | None = Field(default=None, max_digits=14, decimal_places=2)
+    data_primeira_parcela: date | None = Field(default=None)
+    taxa_juros_am: Decimal | None = Field(default=None, max_digits=8, decimal_places=4)
+    cet_am: Decimal | None = Field(default=None, max_digits=8, decimal_places=4)
+    seguros_mensais: Decimal | None = Field(default=None, max_digits=12, decimal_places=2)
+    saldo_em: date | None = Field(default=None)
+    parcelas_pagas_em: date | None = Field(default=None)
+
     pessoa_id: int | None = Field(default=None, foreign_key="pessoa.id", index=True)
     categoria_id: int | None = Field(default=None, foreign_key="categoria.id", index=True)
     observacao: str | None = Field(default=None)

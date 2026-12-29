@@ -1251,6 +1251,16 @@ def copiar_orcamentos_de_mes(origem: str, destino: str) -> int:
         return copiados
 
 
+def _float_ou_none(valor: Decimal | None) -> float | None:
+    return float(valor) if valor is not None else None
+
+
+def _decimal_ou_none(valor: float | None, casas: str) -> Decimal | None:
+    if valor is None or valor <= 0:
+        return None
+    return Decimal(str(valor)).quantize(Decimal(casas))
+
+
 def listar_dividas_df(*, incluir_quitadas: bool = False) -> pd.DataFrame:
     """Dívidas com nomes de pessoa/categoria resolvidos."""
     with get_session() as session:
@@ -1283,6 +1293,13 @@ def listar_dividas_df(*, incluir_quitadas: bool = False) -> pd.DataFrame:
                     "dia_vencimento": div.dia_vencimento,
                     "data_contratacao": div.data_contratacao,
                     "data_fim_prevista": div.data_fim_prevista,
+                    "valor_financiado": _float_ou_none(div.valor_financiado),
+                    "data_primeira_parcela": div.data_primeira_parcela,
+                    "taxa_juros_am": _float_ou_none(div.taxa_juros_am),
+                    "cet_am": _float_ou_none(div.cet_am),
+                    "seguros_mensais": _float_ou_none(div.seguros_mensais),
+                    "saldo_em": div.saldo_em,
+                    "parcelas_pagas_em": div.parcelas_pagas_em,
                     "pessoa": pessoa.nome if pessoa else "",
                     "pessoa_id": div.pessoa_id,
                     "categoria": cat.nome if cat else "",
@@ -1312,16 +1329,28 @@ def salvar_divida(
     pessoa_id: int | None = None,
     categoria_id: int | None = None,
     observacao: str | None = None,
+    valor_financiado: float | None = None,
+    data_primeira_parcela: date | None = None,
+    taxa_juros_am: float | None = None,
+    cet_am: float | None = None,
+    seguros_mensais: float | None = None,
+    saldo_em: date | None = None,
+    parcelas_pagas_em: date | None = None,
     divida_id: int | None = None,
 ) -> int | None:
-    """Cria ou atualiza uma dívida. Devolve o id."""
+    """Cria ou atualiza uma dívida. Devolve o id.
+
+    `saldo` é o valor informado pelo banco em `saldo_em`; 0 deixa o app
+    calcular pelas parcelas. Só dívidas sem parcelas (rotativo) viram
+    quitadas automaticamente com saldo zero.
+    """
     nome_limpo = (nome or "").strip()
     if not nome_limpo:
         return None
-    saldo_dec = Decimal(str(max(saldo, 0))).quantize(Decimal("0.01"))
+    saldo_dec = Decimal(str(max(saldo or 0, 0))).quantize(Decimal("0.01"))
     parcela_dec = Decimal(str(max(parcela_mensal, 0))).quantize(Decimal("0.01"))
     taxa_dec = Decimal(str(max(taxa_juros_aa, 0))).quantize(Decimal("0.0001"))
-    if saldo_dec <= 0:
+    if saldo_dec <= 0 and not parcelas_totais:
         status = STATUS_DIVIDA_QUITADA
 
     campos = {
@@ -1342,6 +1371,13 @@ def salvar_divida(
         "pessoa_id": pessoa_id,
         "categoria_id": categoria_id,
         "observacao": (observacao or "").strip() or None,
+        "valor_financiado": _decimal_ou_none(valor_financiado, "0.01"),
+        "data_primeira_parcela": data_primeira_parcela,
+        "taxa_juros_am": _decimal_ou_none(taxa_juros_am, "0.0001"),
+        "cet_am": _decimal_ou_none(cet_am, "0.0001"),
+        "seguros_mensais": _decimal_ou_none(seguros_mensais, "0.01"),
+        "saldo_em": saldo_em,
+        "parcelas_pagas_em": parcelas_pagas_em,
     }
 
     with get_session() as session:
