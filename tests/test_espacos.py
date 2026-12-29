@@ -291,3 +291,26 @@ def test_pagina_sem_espaco_na_sessao_nao_mostra_dados(com_login):
     pagina.run()
     assert pagina.exception
     assert "sem espaço" in pagina.exception[0].value.lower()
+
+
+def test_pagina_usuarios_mostra_so_campos_do_destino(controle):
+    from streamlit.testing.v1 import AppTest
+
+    raiz = Path(__file__).resolve().parents[1]
+    at = AppTest.from_file(str(raiz / "app/paginas/usuarios.py"), default_timeout=60)
+    at.run()
+    assert not at.exception
+    rotulos = [w.label for w in at.text_input]
+    assert "Nome do espaço novo" in rotulos
+    assert "Espaço" not in [w.label for w in at.selectbox]
+
+    next(w for w in at.text_input if w.label == "E-mail (Google)").set_value("marcelo@gmail.com")
+    next(w for w in at.text_input if w.label == "Nome do espaço novo").set_value("Marcelo")
+    at.button[-1].click().run()
+    assert not at.exception
+    convite = espacos.convite_do_email("marcelo@gmail.com")
+    assert convite is not None and convite.espaco is None and convite.nome_espaco == "Marcelo"
+
+    at.radio(key="convite_destino").set_value("Entrar num espaço que já existe").run()
+    assert "Nome do espaço novo" not in [w.label for w in at.text_input]
+    assert "Espaço" in [w.label for w in at.selectbox]

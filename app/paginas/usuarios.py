@@ -95,34 +95,37 @@ def _convidar() -> None:
         "(console.cloud.google.com/auth/audience), ou publique o app."
     )
     lista = espacos.listar_espacos()
+    # Fora do form: o destino precisa reexecutar a página para trocar os campos.
+    destino = st.radio("Destino", [_NOVO, _EXISTENTE], horizontal=True, key="convite_destino")
     with st.form("form_convite", clear_on_submit=True):
         email = st.text_input("E-mail (Google)", placeholder="pessoa@gmail.com")
-        destino = st.radio("Destino", [_NOVO, _EXISTENTE], horizontal=True)
-        nome_novo = st.text_input(
-            "Nome do espaço novo",
-            placeholder="Casa da Maria",
-            help="Usado só quando o destino é um espaço novo. A pessoa vira dona dele.",
-        )
-        espaco = st.selectbox(
-            "Espaço existente",
-            lista,
-            format_func=lambda e: e.nome,
-            help="Usado só quando o destino é um espaço existente.",
-        )
-        papel = st.radio(
-            "Papel no espaço existente",
-            [espacos.PAPEL_MEMBRO, espacos.PAPEL_DONO],
-            format_func=lambda p: _ROTULO_PAPEL[p],
-            horizontal=True,
-        )
+        nome_novo: str | None = None
+        espaco: espacos.Espaco | None = None
+        papel = espacos.PAPEL_MEMBRO
+        if destino == _NOVO:
+            nome_novo = st.text_input(
+                "Nome do espaço novo",
+                placeholder="Casa da Maria",
+                help="A pessoa vira dona do espaço e começa com ele vazio.",
+            )
+        else:
+            espaco = st.selectbox("Espaço", lista, format_func=lambda e: e.nome)
+            papel = st.radio(
+                "Papel",
+                [espacos.PAPEL_MEMBRO, espacos.PAPEL_DONO],
+                format_func=lambda p: _ROTULO_PAPEL[p],
+                horizontal=True,
+                help="Dono e membro veem e editam os mesmos dados; dono do principal "
+                "também administra convites.",
+            )
         enviar = st.form_submit_button("Criar convite", type="primary")
     if enviar:
         try:
             convite = espacos.convidar(
                 email,
                 convidado_por=email_logado() or "admin",
-                espaco_id=espaco.id if destino == _EXISTENTE and espaco else None,
-                nome_novo_espaco=nome_novo if destino == _NOVO else None,
+                espaco_id=espaco.id if espaco is not None else None,
+                nome_novo_espaco=nome_novo,
                 papel=papel,
             )
         except espacos.EspacoError as exc:
